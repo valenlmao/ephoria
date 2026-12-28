@@ -1,0 +1,155 @@
+/* Hallmark · macrostructure: storyden-custom-theme · theme: monolith-paper / carbon-pressing · genre: modern-minimal
+ * pre-emit critique: P5 H5 E5 S5 R5 V5
+ * slop test: pass (Gates 36, 56, 57, 58, 59, 61, 62, 63, 64, 65, 66)
+ */
+@import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@200;300;400&display=swap");
+
+:root {
+  --ephoria-font-subtitle: "Montserrat", "Inter", sans-serif;
+
+  /* Lock Storyden Panda CSS accent ramp to pure neutral OKLCH monochrome */
+  --colors-accent-light-1: oklch(0.99 0 0);
+  --colors-accent-light-2: oklch(0.965 0 0);
+  --colors-accent-light-3: oklch(0.935 0 0);
+  --colors-accent-light-4: oklch(0.9 0 0);
+  --colors-accent-light-5: oklch(0.855 0 0);
+  --colors-accent-light-6: oklch(0.795 0 0);
+  --colors-accent-light-7: oklch(0.715 0 0);
+  --colors-accent-light-8: oklch(0.59 0 0);
+  --colors-accent-light-9: oklch(0.16 0 0);
+  --colors-accent-light-10: oklch(0.26 0 0);
+  --colors-accent-light-11: oklch(0.32 0 0);
+  --colors-accent-light-12: oklch(0.13 0 0);
+
+  --colors-accent-dark-1: oklch(0.13 0 0);
+  --colors-accent-dark-2: oklch(0.17 0 0);
+  --colors-accent-dark-3: oklch(0.215 0 0);
+  --colors-accent-dark-4: oklch(0.26 0 0);
+  --colors-accent-dark-5: oklch(0.31 0 0);
+  --colors-accent-dark-6: oklch(0.375 0 0);
+  --colors-accent-dark-7: oklch(0.46 0 0);
+  --colors-accent-dark-8: oklch(0.58 0 0);
+  --colors-accent-dark-9: oklch(0.94 0 0);
+  --colors-accent-dark-10: oklch(0.85 0 0);
+  --colors-accent-dark-11: oklch(0.8 0 0);
+  --colors-accent-dark-12: oklch(0.97 0 0);
+
+  --colors-accent-1: var(--colors-accent-light-1);
+  --colors-accent-2: var(--colors-accent-light-2);
+  --colors-accent-3: var(--colors-accent-light-3);
+  --colors-accent-4: var(--colors-accent-light-4);
+  --colors-accent-5: var(--colors-accent-light-5);
+  --colors-accent-6: var(--colors-accent-light-6);
+  --colors-accent-7: var(--colors-accent-light-7);
+  --colors-accent-8: var(--colors-accent-light-8);
+  --colors-accent-9: var(--colors-accent-light-9);
+  --colors-accent-10: var(--colors-accent-light-10);
+  --colors-accent-11: var(--colors-accent-light-11);
+  --colors-accent-12: var(--colors-accent-light-12);
+}
+
+[data-theme="dark"],
+.dark {
+  --colors-accent-1: var(--colors-accent-dark-1);
+  --colors-accent-2: var(--colors-accent-dark-2);
+  --colors-accent-3: var(--colors-accent-dark-3);
+  --colors-accent-4: var(--colors-accent-dark-4);
+  --colors-accent-5: var(--colors-accent-dark-5);
+  --colors-accent-6: var(--colors-accent-dark-6);
+  --colors-accent-7: var(--colors-accent-dark-7);
+  --colors-accent-8: var(--colors-accent-dark-8);
+  --colors-accent-9: var(--colors-accent-dark-9);
+  --colors-accent-10: var(--colors-accent-dark-10);
+  --colors-accent-11: var(--colors-accent-dark-11);
+  --colors-accent-12: var(--colors-accent-dark-12);
+}
+
+html,
+body {
+  overflow-x: clip;
+}
+
+/* Thin Montserrat subtitle voice across Storyden headers & descriptions */
+main header p,
+[class*="site-description"],
+[class*="subtitle"],
+.ephoria-subtitle {
+  font-family: var(--ephoria-font-subtitle);
+  font-weight: 300;
+  letter-spacing: 0.02em;
+}
+
+/* Force pure monochrome across Storyden prose links, avatars, tags & link icons */
+main a {
+  color: var(--colors-text-default);
+}
+
+.typography a,
+.content-renderer a,
+.ProseMirror a,
+main p a,
+main li a {
+  color: var(--colors-text-default) !important;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.member-ident__container img,
+img[src*="/avatar"],
+[data-part="avatar"],
+[class*="avatar"],
+a[href^="/tags/"],
+.badge,
+a[href*="/t/"] img,
+a[href*="/d/"] img,
+a[href*="/l/"] img,
+[class*="link-card"] img,
+[class*="link-card"] svg {
+  filter: grayscale(1);
+}
+
+/* Prevent empty <img> placeholders inside Storyden link cards from taking space */
+img[src=""] {
+  display: none;
+}
+
+/* Minimal inline MP3 audio player enhanced by ephoria-upload-rules.js */
+.ephoria-audio-wrap {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--colors-border-default);
+  border-radius: 6px;
+  background: var(--colors-control-background);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ephoria-audio-label {
+  font-family: var(--ephoria-font-subtitle);
+  font-weight: 300;
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+  color: var(--colors-text-subtle);
+}
+
+.ephoria-audio-wrap audio {
+  width: 100%;
+  height: 36px;
+}
+
+/* Monochrome upload rule toast */
+.ephoria-rule-toast {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 9999;
+  max-width: min(400px, calc(100vw - 36px));
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: var(--colors-text-default);
+  color: var(--colors-accent-1);
+  border: 1px solid var(--colors-border-default);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}

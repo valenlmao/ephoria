@@ -1,0 +1,1585 @@
+/* Hallmark · macrostructure: untitled-listening-page · theme: monolith-paper / carbon-pressing · genre: modern-minimal */
+(() => {
+  "use strict";
+
+  const IMAGE_EXTS = [".jpg", ".jpeg", ".png", ".webp", ".gif"];
+  const MAX_IMG = 5 * 1024 * 1024;
+  const MAX_MP3 = 25 * 1024 * 1024;
+
+  const state = {
+    account: null, // server-verified account { id, handle, email, createdAt }
+    user: "",      // convenience copy of account.handle ("" when signed out)
+    theme: load("ephoria_proj_theme", "light"),
+    view: "all",
+    projects: [],
+    counts: { all: 0, mine: 0, public: 0 },
+    activeProject: null,
+    activeShareKey: "",
+    activeTrackId: null,
+    isPlaying: false,
+    loop: false,
+    speed: 1,
+    // Project modal
+    editingProjectId: null,
+    draftCover: null,
+    // Track modal
+    trackModalMode: "track", // "track" | "version"
+    targetTrackId: null,
+    draftAudio: null,
+    // Timestamp comment pin
+    pinnedTs: null,
+    // Producer profile system
+    profiles: [],
+    currentProfile: null,
+    activeProfileHandle: null,
+    activeProfileData: null,
+    profileTab: "projects", // "projects" | "following"
+    draftAvatar: null,
+    searchTimer: null,
+  };
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+  const el = {
+    audio: $("#global-audio"),
+    navMembersLink: $("#nav-members-link"),
+    themeToggle: $("#theme-toggle"),
+    signinBtn: $("#signin-btn"),
+    profileBtn: $("#profile-btn"),
+    profileAvatar: $("#profile-avatar"),
+    profileName: $("#profile-name"),
+    newProjectBtn: $("#new-project-btn"),
+    heroNewBtn: $("#hero-new-btn"),
+    emptyNewBtn: $("#empty-new-btn"),
+    scrollProgress: $("#scroll-progress"),
+    heroFeature: $("#hero-feature"),
+    heroIndexList: $("#hero-index-list"),
+    viewGallery: $("#view-gallery"),
+    viewProject: $("#view-project"),
+    viewMembers: $("#view-members"),
+    viewProfile: $("#view-profile"),
+    galleryTabs: $("#gallery-tabs"),
+    projectGrid: $("#project-grid"),
+    galleryEmpty: $("#gallery-empty"),
+    projectContent: $("#project-content"),
+    membersSearch: $("#members-search"),
+    membersList: $("#members-list"),
+    profileContent: $("#profile-content"),
+    // Project modal
+    projectModal: $("#project-modal"),
+    pmTitle: $("#pm-title"),
+    pmClose: $("#pm-close"),
+    pmCancel: $("#pm-cancel"),
+    pmForm: $("#project-form"),
+    pmName: $("#pm-name"),
+    pmArtist: $("#pm-artist"),
+    pmVis: $("#pm-vis"),
+    pmDesc: $("#pm-desc"),
+    pmDl: $("#pm-dl"),
+    pmCoverZone: $("#pm-cover-zone"),
+    pmCoverInput: $("#pm-cover-input"),
+    pmCoverEmpty: $("#pm-cover-empty"),
+    pmCoverFilled: $("#pm-cover-filled"),
+    pmCoverPreview: $("#pm-cover-preview"),
+    pmCoverName: $("#pm-cover-name"),
+    pmCoverRemove: $("#pm-cover-remove"),
+    pmLinksField: $("#pm-links-field"),
+    pmLinksList: $("#pm-links-list"),
+    pmAddLink: $("#pm-add-link"),
+    pmError: $("#pm-error"),
+    pmSubmit: $("#pm-submit"),
+    // Track modal
+    trackModal: $("#track-modal"),
+    tmTitle: $("#tm-title"),
+    tmClose: $("#tm-close"),
+    tmCancel: $("#tm-cancel"),
+    tmForm: $("#track-form"),
+    tmAudioZone: $("#tm-audio-zone"),
+    tmAudioInput: $("#tm-audio-input"),
+    tmAudioEmpty: $("#tm-audio-empty"),
+    tmAudioFilled: $("#tm-audio-filled"),
+    tmAudioName: $("#tm-audio-name"),
+    tmAudioRemove: $("#tm-audio-remove"),
+    tmAudioPreview: $("#tm-audio-preview"),
+    tmMetaFields: $("#tm-meta-fields"),
+    tmName: $("#tm-name"),
+    tmBpm: $("#tm-bpm"),
+    tmKey: $("#tm-key"),
+    tmVerLabel: $("#tm-ver-label"),
+    tmError: $("#tm-error"),
+    tmSubmit: $("#tm-submit"),
+    // Account menu modal
+    profileModal: $("#profile-modal"),
+    profClose: $("#prof-close"),
+    menuAvatar: $("#menu-avatar"),
+    menuHandle: $("#menu-handle"),
+    menuEmail: $("#menu-email"),
+    profViewBtn: $("#prof-view-btn"),
+    profEditBtn: $("#prof-edit-btn"),
+    profSettingsBtn: $("#prof-settings-btn"),
+    profLogoutBtn: $("#prof-logout-btn"),
+    // Auth modal
+    authModal: $("#auth-modal"),
+    authTitle: $("#auth-title"),
+    authClose: $("#auth-close"),
+    authTabLogin: $("#auth-tab-login"),
+    authTabRegister: $("#auth-tab-register"),
+    loginForm: $("#login-form"),
+    loginId: $("#login-id"),
+    loginPw: $("#login-pw"),
+    loginError: $("#login-error"),
+    authCancelLogin: $("#auth-cancel-login"),
+    registerForm: $("#register-form"),
+    regHandle: $("#reg-handle"),
+    regEmail: $("#reg-email"),
+    regDisplay: $("#reg-display"),
+    regPw: $("#reg-pw"),
+    regPw2: $("#reg-pw2"),
+    regError: $("#reg-error"),
+    authCancelReg: $("#auth-cancel-reg"),
+    // Account settings modal
+    acctModal: $("#account-settings-modal"),
+    acctClose: $("#acct-close"),
+    acctHandleMeta: $("#acct-handle-meta"),
+    acctJoinedMeta: $("#acct-joined-meta"),
+    acctEmailForm: $("#acct-email-form"),
+    acctEmail: $("#acct-email"),
+    acctEmailError: $("#acct-email-error"),
+    acctPwForm: $("#acct-pw-form"),
+    acctCurPw: $("#acct-cur-pw"),
+    acctNewPw: $("#acct-new-pw"),
+    acctPwError: $("#acct-pw-error"),
+    acctDelToggle: $("#acct-del-toggle"),
+    acctDelForm: $("#acct-del-form"),
+    acctDelPw: $("#acct-del-pw"),
+    acctDelError: $("#acct-del-error"),
+    acctDelCancel: $("#acct-del-cancel"),
+    // Edit profile modal
+    editProfileModal: $("#edit-profile-modal"),
+    epClose: $("#ep-close"),
+    epCancel: $("#ep-cancel"),
+    epForm: $("#edit-profile-form"),
+    epAvatarPreview: $("#ep-avatar-preview"),
+    epAvatarInput: $("#ep-avatar-input"),
+    epAvatarUpload: $("#ep-avatar-upload"),
+    epAvatarRemove: $("#ep-avatar-remove"),
+    epDisplay: $("#ep-display"),
+    epLocation: $("#ep-location"),
+    epBio: $("#ep-bio"),
+    epGear: $("#ep-gear"),
+    epFeatured: $("#ep-featured"),
+    epAddLink: $("#ep-add-link"),
+    epLinksList: $("#ep-links-list"),
+    epError: $("#ep-error"),
+    epSubmit: $("#ep-submit"),
+    toastRegion: $("#toast-region"),
+  };
+
+  function load(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }
+  function save(k, v) { try { localStorage.setItem(k, v); } catch {} }
+  function esc(s) {
+    return String(s ?? "")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function safeUrl(raw) {
+    try { const u = new URL(raw); return u.protocol === "http:" || u.protocol === "https:" ? u.href : "#"; } catch { return "#"; }
+  }
+  function fmtTime(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return "0:00";
+    const s = Math.floor(sec);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+  function toast(msg) {
+    const n = document.createElement("div");
+    n.className = "toast";
+    n.textContent = msg;
+    el.toastRegion.appendChild(n);
+    setTimeout(() => n.remove(), 3000);
+  }
+  async function api(url, opts = {}) {
+    const res = await fetch(url, { credentials: "same-origin", ...opts });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.error || `Request failed (${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  function avatarInner(profile, fallback = "?") {
+    if (profile?.avatar?.url) {
+      return `<img src="${esc(profile.avatar.url)}" alt="${esc(profile.displayName || profile.handle || fallback)}" />`;
+    }
+    const label = String(profile?.displayName || profile?.handle || fallback).trim();
+    return esc((label || "?").slice(0, 1).toUpperCase());
+  }
+
+  function syncHeaderAvatar(profile = null) {
+    if (!state.account) return;
+    el.profileName.textContent = state.user;
+    if (profile?.avatar?.url) {
+      el.profileAvatar.innerHTML = `<img src="${esc(profile.avatar.url)}" alt="${esc(state.user)}" />`;
+    } else {
+      el.profileAvatar.textContent = state.user.slice(0, 1).toUpperCase();
+    }
+  }
+
+  function syncAuthUI() {
+    const signedIn = Boolean(state.account);
+    el.signinBtn.hidden = signedIn;
+    el.profileBtn.hidden = !signedIn;
+    if (signedIn) {
+      syncHeaderAvatar(state.currentProfile);
+      el.menuHandle.textContent = `@${state.account.handle}`;
+      el.menuEmail.textContent = state.account.email || "";
+      el.menuAvatar.innerHTML = avatarInner(state.currentProfile, state.account.handle);
+    }
+  }
+
+  function setAuthSession(account, profile = null) {
+    state.account = account || null;
+    state.user = account?.handle || "";
+    state.currentProfile = profile || null;
+    syncAuthUI();
+  }
+
+  async function loadSession() {
+    try {
+      const data = await api("/api/auth/me");
+      setAuthSession(data.user, data.profile);
+    } catch {
+      setAuthSession(null, null);
+    }
+  }
+
+  function openAuthModal(mode = "login") {
+    const isReg = mode === "register";
+    el.authTitle.textContent = isReg ? "Create account" : "Sign in";
+    el.authTabLogin.classList.toggle("active", !isReg);
+    el.authTabRegister.classList.toggle("active", isReg);
+    el.loginForm.hidden = isReg;
+    el.registerForm.hidden = !isReg;
+    el.loginError.hidden = true;
+    el.regError.hidden = true;
+    el.authModal.hidden = false;
+  }
+
+  function requireSignedIn(msg = "Sign in to continue.") {
+    if (state.account) return true;
+    toast(msg);
+    openAuthModal("login");
+    return false;
+  }
+
+  function applyTheme(t) {
+    state.theme = t === "dark" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", state.theme);
+    save("ephoria_proj_theme", state.theme);
+  }
+
+  function activeTrack() {
+    if (!state.activeProject) return null;
+    return (state.activeProject.tracks || []).find((t) => t.id === state.activeTrackId)
+      || (state.activeProject.tracks || [])[0]
+      || null;
+  }
+  function activeVersion(track) {
+    if (!track) return null;
+    return (track.versions || []).find((v) => v.id === track.activeVersionId)
+      || (track.versions || [])[0]
+      || null;
+  }
+
+  // Routing
+  function setActiveView(name) {
+    el.viewGallery.hidden = name !== "gallery";
+    el.viewProject.hidden = name !== "project";
+    el.viewMembers.hidden = name !== "members";
+    el.viewProfile.hidden = name !== "profile";
+    el.navMembersLink?.classList.toggle("active", name === "members" || name === "profile");
+  }
+
+  function handleHash() {
+    const h = window.location.hash || "#/";
+    const projMatch = h.match(/^#\/p\/([a-zA-Z0-9_-]+)(?:\?key=([a-zA-Z0-9_-]+))?/);
+    const profMatch = h.match(/^#\/u\/([^/?#]+)/);
+    if (projMatch) {
+      setActiveView("project");
+      state.activeShareKey = projMatch[2] || "";
+      loadProject(projMatch[1], state.activeShareKey);
+    } else if (profMatch) {
+      setActiveView("profile");
+      state.activeProject = null;
+      state.activeTrackId = null;
+      let handle = profMatch[1];
+      try { handle = decodeURIComponent(handle); } catch {}
+      if (state.activeProfileHandle !== handle) state.profileTab = "projects";
+      state.activeProfileHandle = handle;
+      loadProfile(handle);
+    } else if (h === "#/members" || h.startsWith("#/members?")) {
+      setActiveView("members");
+      state.activeProject = null;
+      state.activeTrackId = null;
+      fetchMembers(el.membersSearch?.value || "");
+    } else {
+      setActiveView("gallery");
+      state.activeProject = null;
+      state.activeTrackId = null;
+      fetchGallery();
+    }
+  }
+  window.addEventListener("hashchange", handleHash);
+
+  function projectCardHtml(p) {
+    const ownerHandle = p.owner || p.artist || "you";
+    return `<div class="project-card" data-pid="${esc(p.id)}" role="button" tabindex="0">
+      <div class="sleeve-box">
+        ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title)}</span>`}
+      </div>
+      <h2 class="card-title">${esc(p.title)}</h2>
+      <div class="card-meta">
+        <span><a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">${esc(p.artist)}</a> · ${p.trackCount} ${p.trackCount === 1 ? "track" : "tracks"}${p.totalDuration ? ` · ${fmtTime(p.totalDuration)}` : ""}</span>
+        <span class="vis-pill${p.visibility === "public" ? " public" : ""}">${esc(p.visibility)}</span>
+      </div>
+    </div>`;
+  }
+
+  function projectLedgerRowHtml(p) {
+    const ownerHandle = p.owner || p.artist || "you";
+    return `<div class="ledger-row" data-pid="${esc(p.id)}" role="button" tabindex="0">
+      <div class="ledger-thumb">
+        ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title.slice(0, 1))}</span>`}
+      </div>
+      <div class="ledger-main">
+        <h3 class="ledger-row-title">${esc(p.title)}</h3>
+        <div class="ledger-row-meta">
+          <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">@${esc(ownerHandle)}</a>
+          <span>${p.trackCount} ${p.trackCount === 1 ? "track" : "tracks"}</span>
+          ${p.totalDuration ? `<span>${fmtTime(p.totalDuration)}</span>` : ""}
+        </div>
+      </div>
+      <div class="ledger-end">
+        <span class="vis-pill${p.visibility === "public" ? " public" : ""}">${esc(p.visibility)}</span>
+      </div>
+    </div>`;
+  }
+
+  function renderHeroFeature() {
+    if (!el.heroFeature) return;
+    const featured = state.projects.find((p) => p.visibility === "public" && p.cover)
+      || state.projects.find((p) => p.visibility === "public")
+      || state.projects[0];
+    if (!featured) {
+      el.heroFeature.innerHTML = "";
+      return;
+    }
+    const ownerHandle = featured.owner || featured.artist || "you";
+    el.heroFeature.innerHTML = `<div class="feature-frame" data-open-pid="${esc(featured.id)}" role="button" tabindex="0">
+      <div class="feature-media">
+        ${featured.cover
+          ? `<img src="${esc(featured.cover.url)}" alt="${esc(featured.title)}" />`
+          : `<span class="sleeve-blank">${esc(featured.title)}</span>`}
+      </div>
+      <div class="feature-caption">
+        <span class="feature-label">Featured release</span>
+        <strong class="feature-title">${esc(featured.title)}</strong>
+        <span class="feature-meta">
+          <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">${esc(featured.artist)}</a> · ${featured.trackCount} ${featured.trackCount === 1 ? "track" : "tracks"}${featured.totalDuration ? ` · ${fmtTime(featured.totalDuration)}` : ""}
+        </span>
+      </div>
+    </div>`;
+  }
+
+  function renderHeroIndex() {
+    if (!el.heroIndexList) return;
+    const list = (state.profiles || []).slice(0, 5);
+    if (!list.length) {
+      el.heroIndexList.innerHTML = `<p class="index-empty">No producers loaded yet.</p>`;
+      return;
+    }
+    el.heroIndexList.innerHTML = list.map((m) => `
+      <a href="#/u/${encodeURIComponent(m.handle)}" class="index-row">
+        <div class="index-row-main">
+          <span class="index-name">${esc(m.displayName || m.handle)}</span>
+          <span class="index-sub">${esc([`@${m.handle}`, m.location || "", m.gear ? m.gear.split("·")[0].trim() : ""].filter(Boolean).join(" · "))}</span>
+        </div>
+        <span class="index-count">${m.publicProjectCount} ${m.publicProjectCount === 1 ? "proj" : "projs"}</span>
+      </a>
+    `).join("");
+  }
+
+  // Gallery
+  async function fetchGallery() {
+    try {
+      const [projData, profData] = await Promise.all([
+        api(`/api/projects?view=${state.view}&user=${encodeURIComponent(state.user)}`),
+        api(`/api/profiles?user=${encodeURIComponent(state.user)}`).catch(() => ({ profiles: state.profiles })),
+      ]);
+      state.projects = projData.projects || [];
+      state.counts = projData.counts || state.counts;
+      if (profData?.profiles) state.profiles = profData.profiles;
+      renderGallery();
+      renderHeroFeature();
+      renderHeroIndex();
+    } catch (err) { toast(err.message); }
+  }
+
+  function renderGallery() {
+    for (const b of $$(".tab-btn", el.galleryTabs)) {
+      b.classList.toggle("active", b.dataset.view === state.view);
+    }
+    for (const [k, v] of Object.entries(state.counts)) {
+      const node = $(`[data-count="${k}"]`);
+      if (node) node.textContent = v;
+    }
+    if (!state.projects.length) {
+      el.projectGrid.innerHTML = "";
+      if (state.view === "mine" && !state.account) {
+        $(".empty-title", el.galleryEmpty).textContent = "Sign in to see your projects";
+        $(".empty-desc", el.galleryEmpty).textContent = "Create a local account or sign in to save private, unlisted, and public demos.";
+        el.emptyNewBtn.textContent = "Sign in";
+      } else {
+        $(".empty-title", el.galleryEmpty).textContent = "No projects yet";
+        $(".empty-desc", el.galleryEmpty).textContent = "Create an untitled folder to upload .mp3 demos and share one clean listening link.";
+        el.emptyNewBtn.textContent = "Create project";
+      }
+      el.galleryEmpty.hidden = false;
+      return;
+    }
+    el.galleryEmpty.hidden = true;
+    el.projectGrid.innerHTML = state.projects.map(projectLedgerRowHtml).join("");
+  }
+
+  // Project Listening Page ([untitled])
+  async function loadProject(id, key = "") {
+    try {
+      const q = new URLSearchParams({ user: state.user });
+      if (key) q.set("key", key);
+      const data = await api(`/api/projects/${id}?${q.toString()}`);
+      state.activeProject = data.project;
+      if (!state.activeTrackId || !data.project.tracks.some((t) => t.id === state.activeTrackId)) {
+        state.activeTrackId = data.project.tracks[0]?.id || null;
+      }
+      renderProject();
+    } catch (err) {
+      el.projectContent.innerHTML = `<div class="empty-state"><p class="empty-title">Cannot open project</p><p class="empty-desc">${esc(err.message)}</p><a href="#/" class="btn btn-secondary">Back to projects</a></div>`;
+    }
+  }
+
+  function loadTrackAudio(track, autoPlay = false, seekSec = null) {
+    const v = activeVersion(track);
+    if (!v) return;
+    const sameSrc = el.audio.getAttribute("src") === v.url;
+    if (!sameSrc) {
+      el.audio.src = v.url;
+      el.audio.playbackRate = state.speed;
+      if (seekSec !== null) {
+        el.audio.addEventListener("loadedmetadata", () => {
+          el.audio.currentTime = Math.min(seekSec, el.audio.duration || seekSec);
+        }, { once: true });
+      }
+    } else if (seekSec !== null) {
+      el.audio.currentTime = Math.min(seekSec, el.audio.duration || seekSec);
+    }
+    if (autoPlay) el.audio.play().catch(() => {});
+    syncPlayerUI();
+  }
+
+  function renderProject() {
+    const p = state.activeProject;
+    if (!p) return;
+    const isOwner = (p.owner || "").toLowerCase() === state.user.toLowerCase();
+    const tr = activeTrack();
+    const ver = activeVersion(tr);
+    const dur = ver && Number.isFinite(el.audio.duration) && el.audio.getAttribute("src") === ver.url
+      ? el.audio.duration
+      : ver?.duration || 0;
+    const cur = ver && el.audio.getAttribute("src") === ver.url ? el.audio.currentTime || 0 : 0;
+    const pct = dur > 0 ? cur / dur : 0;
+
+    const peaks = ver?.peaks || Array.from({ length: 64 }, (_, i) => 0.35 + 0.5 * Math.abs(Math.sin(i * 0.4)));
+    const pinsHtml = ver && dur > 0
+      ? (tr.comments || [])
+          .filter((c) => c.timestamp !== null && c.timestamp !== undefined)
+          .map((c) => `<button type="button" class="wave-pin" style="left:${Math.min(99, Math.max(1, (c.timestamp / dur) * 100))}%" title="${esc(c.author)} @ ${fmtTime(c.timestamp)}: ${esc(c.body)}" data-action="jump" data-sec="${c.timestamp}"></button>`)
+          .join("")
+      : "";
+
+    const deckHtml = tr && ver
+      ? `<section class="player-deck">
+           <div class="deck-top">
+             <div class="deck-track-info">
+               <h2 class="deck-track-title">${esc(tr.title)}</h2>
+               <div class="deck-track-meta">${[tr.bpm ? `${tr.bpm} BPM` : "", tr.key || "", ver.label].filter(Boolean).map(esc).join(" · ")}</div>
+             </div>
+             <div class="version-bar">
+               ${(tr.versions || []).map((v) => `<button type="button" class="ver-pill${v.id === ver.id ? " active" : ""}" data-action="switch-ver" data-vid="${esc(v.id)}">${esc(v.label)}</button>`).join("")}
+               ${isOwner ? `<button type="button" class="ver-pill" data-action="add-ver">+ Version</button>` : ""}
+             </div>
+           </div>
+
+           <div class="wave-stage">
+             <div class="wave-wrap" id="main-wave" role="slider" aria-label="Seek waveform">
+               ${peaks.map((pk, idx) => `<span class="wave-bar${idx / peaks.length <= pct ? " played" : ""}" style="height:${Math.max(14, Math.round(pk * 100))}%"></span>`).join("")}
+             </div>
+             <div class="wave-pins">${pinsHtml}</div>
+           </div>
+
+           <div class="transport">
+             <div class="transport-left">
+               <button type="button" class="icon-btn" data-action="prev-track" aria-label="Previous track">
+                 <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+               </button>
+               <button type="button" class="play-circle" id="deck-play" data-action="toggle-play" aria-label="Play or pause">
+                 ${state.isPlaying ? `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}
+               </button>
+               <button type="button" class="icon-btn" data-action="next-track" aria-label="Next track">
+                 <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+               </button>
+               <button type="button" class="btn btn-secondary btn-sm${state.loop ? " active" : ""}" data-action="toggle-loop">Loop</button>
+               <span class="time-readout" id="deck-time">${fmtTime(cur)} / ${fmtTime(dur)}</span>
+             </div>
+
+             <div class="transport-right">
+               <select class="speed-select" id="speed-select" aria-label="Playback speed">
+                 ${[0.75, 1, 1.25, 1.5].map((sp) => `<option value="${sp}"${state.speed === sp ? " selected" : ""}>${sp}×</option>`).join("")}
+               </select>
+               ${p.allowDownload ? `<a class="btn btn-secondary btn-sm" href="/api/download/${encodeURIComponent(ver.filename)}" download>Download .mp3</a>` : ""}
+             </div>
+           </div>
+         </section>`
+      : `<div class="empty-state"><p class="empty-title">No tracks yet</p><p class="empty-desc">Upload your first .mp3 demo to start sequencing this project.</p>${isOwner ? `<button type="button" class="btn btn-primary" data-action="add-track">Add .mp3 track</button>` : ""}</div>`;
+
+    const tracksHtml = (p.tracks || [])
+      .map((t, idx) => {
+        const av = activeVersion(t);
+        const isActive = tr && t.id === tr.id;
+        return `<div class="track-row${isActive ? " active" : ""}" data-tid="${esc(t.id)}">
+          <div class="track-num">${isActive && state.isPlaying ? "❚❚" : idx + 1}</div>
+          <div class="track-info">
+            <span class="track-name">${esc(t.title)}</span>
+            <span class="track-sub">${[t.bpm ? `${t.bpm} BPM` : "", t.key || "", (t.versions || []).length > 1 ? `${t.versions.length} versions` : "", (t.comments || []).length ? `${t.comments.length} note${t.comments.length === 1 ? "" : "s"}` : ""].filter(Boolean).map(esc).join(" · ") || "—"}</span>
+          </div>
+          <div class="track-right">
+            ${isOwner ? `<button type="button" class="text-btn" data-action="move-up" data-tid="${esc(t.id)}" ${idx === 0 ? "disabled" : ""} aria-label="Move up">Up</button><button type="button" class="text-btn" data-action="move-down" data-tid="${esc(t.id)}" ${idx === p.tracks.length - 1 ? "disabled" : ""} aria-label="Move down">Down</button><button type="button" class="icon-btn" data-action="del-track" data-tid="${esc(t.id)}" aria-label="Delete track">×</button>` : ""}
+            <span class="track-dur">${fmtTime(av?.duration || 0)}</span>
+          </div>
+        </div>`;
+      })
+      .join("");
+
+    const linksHtml = (p.links || []).length
+      ? `<div class="links-row">${p.links.map((l) => `<a class="ext-pill" href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.label || l.platform)}</a>`).join("")}</div>`
+      : "";
+
+    const notesAndComments = tr
+      ? `<section class="lower-grid">
+           <div class="panel">
+             <div class="panel-head">
+               <h3 class="section-title">Notes / Lyrics</h3>
+               ${isOwner ? `<button type="button" class="text-btn" id="save-notes-btn">Save</button>` : ""}
+             </div>
+             ${isOwner
+               ? `<textarea id="track-notes-input" class="textarea" rows="6" placeholder="Arrangement notes, chord changes, lyrics, mix checklist…">${esc(tr.notes || "")}</textarea>`
+               : `<p class="notes-box">${esc(tr.notes || "No notes on this track yet.")}</p>`}
+           </div>
+
+           <div class="panel">
+             <div class="panel-head">
+               <h3 class="section-title">Timestamp Notes (${(tr.comments || []).length})</h3>
+               <button type="button" class="ts-btn" id="pin-comment-ts">${state.pinnedTs !== null ? `Pinned @ ${fmtTime(state.pinnedTs)} ×` : `Pin ${fmtTime(cur)}`}</button>
+             </div>
+             <form id="comment-form" class="links-stack">
+               <input type="text" id="comment-input" class="input" placeholder="Leave feedback at current timestamp…" maxlength="1000" required />
+               <div class="dz-row">
+                 <span></span>
+                 <button type="submit" class="btn btn-primary btn-sm">Add note</button>
+               </div>
+             </form>
+             <div class="comment-list">
+               ${(tr.comments || []).map((c) => {
+                 const canDel = c.author.toLowerCase() === state.user.toLowerCase() || isOwner;
+                 return `<div class="comment-row">
+                   <div class="comment-meta">
+                     <a href="#/u/${encodeURIComponent(c.author)}" class="comment-author profile-link">${esc(c.author)}</a>
+                     ${c.timestamp !== null && c.timestamp !== undefined ? `<button type="button" class="ts-btn" data-action="jump" data-sec="${c.timestamp}">@${fmtTime(c.timestamp)}</button>` : ""}
+                     ${canDel ? `<button type="button" class="text-btn" data-action="del-comment" data-cid="${esc(c.id)}">Delete</button>` : ""}
+                   </div>
+                   <p class="comment-text">${esc(c.body)}</p>
+                 </div>`;
+               }).join("") || `<p class="notes-box">No notes yet.</p>`}
+             </div>
+           </div>
+         </section>`
+      : "";
+
+    el.projectContent.innerHTML = `
+      <section class="proj-hero">
+        <div class="proj-cover-wrap">
+          ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" />` : `<span class="sleeve-blank">${esc(p.title)}</span>`}
+        </div>
+        <div class="proj-hero-info">
+          <div class="proj-eyebrow-row">
+            <span class="vis-pill${p.visibility === "public" ? " public" : ""}">${esc(p.visibility)}</span>
+            <a href="#/u/${encodeURIComponent(p.owner || p.artist)}" class="profile-link">${esc(p.artist)}</a>
+            <span>·</span>
+            <span>${p.trackCount} ${p.trackCount === 1 ? "track" : "tracks"}</span>
+            ${p.totalDuration ? `<span>·</span><span>${fmtTime(p.totalDuration)}</span>` : ""}
+          </div>
+          <h1 class="proj-title">${esc(p.title)}</h1>
+          ${p.description ? `<p class="proj-desc">${esc(p.description)}</p>` : ""}
+          ${linksHtml}
+          <div class="proj-actions">
+            ${tr ? `<button type="button" class="btn btn-primary" data-action="play-all">Play all</button>` : ""}
+            <button type="button" class="btn btn-secondary" data-action="share">Copy link</button>
+            ${isOwner ? `<button type="button" class="btn btn-secondary" data-action="add-track">+ .mp3 track</button>` : ""}
+            ${isOwner ? `<button type="button" class="btn btn-secondary" data-action="edit-proj">Edit</button>` : ""}
+            ${isOwner ? `<button type="button" class="btn btn-secondary" data-action="del-proj">Delete</button>` : ""}
+          </div>
+        </div>
+      </section>
+
+      ${deckHtml}
+
+      ${p.tracks.length ? `<div class="section-head"><h2 class="section-title">Tracklist</h2>${isOwner ? `<button type="button" class="text-btn" data-action="add-track">+ Add .mp3</button>` : ""}</div><div class="tracklist">${tracksHtml}</div>` : ""}
+
+      ${notesAndComments}
+    `;
+
+    // Wire dynamic handlers
+    $("#speed-select")?.addEventListener("change", (e) => {
+      state.speed = Number(e.target.value) || 1;
+      el.audio.playbackRate = state.speed;
+    });
+    $("#main-wave")?.addEventListener("click", (e) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const d = Number.isFinite(el.audio.duration) ? el.audio.duration : ver?.duration || 0;
+      if (d > 0) loadTrackAudio(tr, true, ratio * d);
+    });
+    $("#pin-comment-ts")?.addEventListener("click", () => {
+      state.pinnedTs = state.pinnedTs !== null ? null : Math.floor(el.audio.currentTime || 0);
+      renderProject();
+    });
+    $("#save-notes-btn")?.addEventListener("click", async () => {
+      const notes = $("#track-notes-input").value;
+      try {
+        const res = await api(`/api/projects/${p.id}/tracks/${tr.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user: state.user, notes }),
+        });
+        state.activeProject = res.project;
+        toast("Notes saved");
+      } catch (err) { toast(err.message); }
+    });
+    $("#comment-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!requireSignedIn("Sign in to leave a timestamped note.")) return;
+      const text = $("#comment-input").value.trim();
+      if (!text) return;
+      try {
+        const res = await api(`/api/projects/${p.id}/tracks/${tr.id}/comments`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ author: state.user, body: text, timestamp: state.pinnedTs, key: state.activeShareKey }),
+        });
+        state.activeProject = res.project;
+        state.pinnedTs = null;
+        renderProject();
+        toast("Note added");
+      } catch (err) { toast(err.message); }
+    });
+  }
+
+  function syncPlayerUI() {
+    const tr = activeTrack();
+    const ver = activeVersion(tr);
+    const same = ver && el.audio.getAttribute("src") === ver.url;
+    const cur = same ? el.audio.currentTime || 0 : 0;
+    const dur = same && Number.isFinite(el.audio.duration) ? el.audio.duration : ver?.duration || 0;
+    const pct = dur > 0 ? cur / dur : 0;
+
+    const timeEl = $("#deck-time");
+    if (timeEl) timeEl.textContent = `${fmtTime(cur)} / ${fmtTime(dur)}`;
+    const bars = $$("#main-wave .wave-bar");
+    bars.forEach((b, i) => b.classList.toggle("played", i / bars.length <= pct));
+    const playBtn = $("#deck-play");
+    if (playBtn) {
+      playBtn.innerHTML = state.isPlaying
+        ? `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>`
+        : `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
+    }
+    const pinBtn = $("#pin-comment-ts");
+    if (pinBtn && state.pinnedTs === null) pinBtn.textContent = `Pin ${fmtTime(cur)}`;
+  }
+
+  el.audio.addEventListener("play", () => { state.isPlaying = true; syncPlayerUI(); });
+  el.audio.addEventListener("pause", () => { state.isPlaying = false; syncPlayerUI(); });
+  el.audio.addEventListener("timeupdate", syncPlayerUI);
+  el.audio.addEventListener("loadedmetadata", syncPlayerUI);
+  el.audio.addEventListener("ended", () => {
+    if (state.loop) { el.audio.currentTime = 0; el.audio.play().catch(() => {}); return; }
+    stepTrack(1, true);
+  });
+
+  function stepTrack(dir, autoPlay = true) {
+    const tracks = state.activeProject?.tracks || [];
+    if (!tracks.length) return;
+    const idx = tracks.findIndex((t) => t.id === state.activeTrackId);
+    const next = idx + dir;
+    if (next < 0 || next >= tracks.length) {
+      if (dir === 1 && !state.loop) { state.isPlaying = false; syncPlayerUI(); return; }
+    }
+    const wrapped = tracks[(next + tracks.length) % tracks.length];
+    state.activeTrackId = wrapped.id;
+    state.pinnedTs = null;
+    loadTrackAudio(wrapped, autoPlay, 0);
+    renderProject();
+  }
+
+  // Project content click delegation
+  el.projectContent.addEventListener("click", async (e) => {
+    const act = e.target.closest("[data-action]");
+    const row = e.target.closest(".track-row");
+    const p = state.activeProject;
+    if (!p) return;
+
+    if (act) {
+      const a = act.dataset.action;
+      if (a === "play-all") {
+        const tr = activeTrack();
+        if (tr) { loadTrackAudio(tr, true); renderProject(); }
+      } else if (a === "toggle-play") {
+        const tr = activeTrack();
+        if (!tr) return;
+        const ver = activeVersion(tr);
+        if (el.audio.getAttribute("src") !== ver.url) loadTrackAudio(tr, true);
+        else if (el.audio.paused) el.audio.play().catch(() => {});
+        else el.audio.pause();
+      } else if (a === "prev-track") stepTrack(-1, true);
+      else if (a === "next-track") stepTrack(1, true);
+      else if (a === "toggle-loop") { state.loop = !state.loop; renderProject(); }
+      else if (a === "jump") { const tr = activeTrack(); if (tr) loadTrackAudio(tr, true, Number(act.dataset.sec)); }
+      else if (a === "switch-ver") {
+        const tr = activeTrack();
+        if (!tr) return;
+        const vid = act.dataset.vid;
+        const isOwner = (p.owner || "").toLowerCase() === state.user.toLowerCase();
+        tr.activeVersionId = vid;
+        if (isOwner) {
+          try {
+            const res = await api(`/api/projects/${p.id}/tracks/${tr.id}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ user: state.user, activeVersionId: vid }),
+            });
+            state.activeProject = res.project;
+          } catch (err) { toast(err.message); }
+        }
+        const wasPlaying = !el.audio.paused;
+        const at = el.audio.currentTime || 0;
+        loadTrackAudio(activeTrack(), wasPlaying, at);
+        renderProject();
+      } else if (a === "share") {
+        const suffix = p.visibility === "unlisted" ? `?key=${p.shareKey}` : "";
+        const url = `${window.location.origin}/#/p/${p.id}${suffix}`;
+        try { await navigator.clipboard.writeText(url); toast("Share link copied"); }
+        catch { toast(url); }
+      } else if (a === "edit-proj") openProjectModal(p);
+      else if (a === "del-proj") {
+        if (!window.confirm("Delete this project?")) return;
+        await api(`/api/projects/${p.id}?user=${encodeURIComponent(state.user)}`, { method: "DELETE" });
+        toast("Project deleted");
+        window.location.hash = "#/";
+      } else if (a === "add-track") openTrackModal("track");
+      else if (a === "add-ver") openTrackModal("version", activeTrack()?.id);
+      else if (a === "move-up" || a === "move-down") {
+        e.stopPropagation();
+        const ids = p.tracks.map((t) => t.id);
+        const idx = ids.indexOf(act.dataset.tid);
+        const target = a === "move-up" ? idx - 1 : idx + 1;
+        if (target < 0 || target >= ids.length) return;
+        [ids[idx], ids[target]] = [ids[target], ids[idx]];
+        const res = await api(`/api/projects/${p.id}/tracks/reorder`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user: state.user, order: ids }),
+        });
+        state.activeProject = res.project;
+        renderProject();
+      } else if (a === "del-track") {
+        e.stopPropagation();
+        if (!window.confirm("Remove this track?")) return;
+        const res = await api(`/api/projects/${p.id}/tracks/${act.dataset.tid}?user=${encodeURIComponent(state.user)}`, { method: "DELETE" });
+        state.activeProject = res.project;
+        if (state.activeTrackId === act.dataset.tid) state.activeTrackId = p.tracks[0]?.id || null;
+        renderProject();
+        toast("Track removed");
+      } else if (a === "del-comment") {
+        const tr = activeTrack();
+        const res = await api(`/api/projects/${p.id}/tracks/${tr.id}/comments/${act.dataset.cid}?user=${encodeURIComponent(state.user)}`, { method: "DELETE" });
+        state.activeProject = res.project;
+        renderProject();
+      }
+      return;
+    }
+
+    if (row) {
+      state.activeTrackId = row.dataset.tid;
+      state.pinnedTs = null;
+      const tr = activeTrack();
+      if (tr) loadTrackAudio(tr, true, 0);
+      renderProject();
+    }
+  });
+
+  // Upload helper
+  async function uploadFile(file, kind) {
+    const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase() : "";
+    if (kind === "audio") {
+      if (ext !== ".mp3") throw new Error(`Only .mp3 files allowed (got "${ext || "unknown"}"). Link WAVs externally.`);
+      if (file.size > MAX_MP3) throw new Error("Max .mp3 size is 25 MB.");
+    } else {
+      if (!IMAGE_EXTS.includes(ext)) throw new Error(`Only JPG/PNG/WebP/GIF images allowed (got "${ext || "unknown"}").`);
+      if (file.size > MAX_IMG) throw new Error("Max image size is 5 MB.");
+    }
+    const fd = new FormData();
+    fd.append(kind, file);
+    const data = await api("/api/upload", { method: "POST", body: fd });
+    return data[kind];
+  }
+
+  // Project Modal
+  function addPmLinkRow(label = "", url = "") {
+    const r = document.createElement("div");
+    r.className = "link-edit-row";
+    r.innerHTML = `<input class="input l-lbl" placeholder="Label" value="${esc(label)}" /><input class="input l-url" type="url" placeholder="https://drive.google.com/…" value="${esc(url)}" /><button type="button" class="icon-btn l-rm">×</button>`;
+    r.querySelector(".l-rm").addEventListener("click", () => r.remove());
+    el.pmLinksList.appendChild(r);
+  }
+  function updateCoverPreview() {
+    el.pmCoverEmpty.hidden = Boolean(state.draftCover);
+    el.pmCoverFilled.hidden = !state.draftCover;
+    if (state.draftCover) {
+      el.pmCoverPreview.src = state.draftCover.url;
+      el.pmCoverName.textContent = state.draftCover.originalName;
+    }
+  }
+  function openProjectModal(proj = null) {
+    if (!requireSignedIn("Sign in to create or edit projects.")) return;
+    state.editingProjectId = proj ? proj.id : null;
+    el.pmTitle.textContent = proj ? "Edit project" : "New project";
+    el.pmSubmit.textContent = proj ? "Save changes" : "Create project";
+    el.pmName.value = proj?.title || "";
+    el.pmArtist.value = proj?.artist || state.user;
+    el.pmVis.value = proj?.visibility || "private";
+    el.pmDesc.value = proj?.description || "";
+    el.pmDl.checked = proj ? proj.allowDownload !== false : true;
+    state.draftCover = proj?.cover ? { ...proj.cover } : null;
+    updateCoverPreview();
+    el.pmLinksList.innerHTML = "";
+    if (proj?.links?.length) proj.links.forEach((l) => addPmLinkRow(l.label, l.url));
+    else addPmLinkRow("", "");
+    el.pmError.hidden = true;
+    el.projectModal.hidden = false;
+  }
+  el.pmAddLink.addEventListener("click", () => addPmLinkRow("", ""));
+  el.pmClose.addEventListener("click", () => { el.projectModal.hidden = true; });
+  el.pmCancel.addEventListener("click", () => { el.projectModal.hidden = true; });
+  el.pmCoverZone.addEventListener("click", (e) => { if (!e.target.closest("button")) el.pmCoverInput.click(); });
+  el.pmCoverRemove.addEventListener("click", (e) => { e.stopPropagation(); state.draftCover = null; updateCoverPreview(); });
+  el.pmCoverInput.addEventListener("change", async () => {
+    const f = el.pmCoverInput.files?.[0];
+    el.pmCoverInput.value = "";
+    if (!f) return;
+    el.pmError.hidden = true;
+    try { state.draftCover = await uploadFile(f, "image"); updateCoverPreview(); }
+    catch (err) { el.pmError.hidden = false; el.pmError.textContent = err.message; }
+  });
+  el.pmForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el.pmError.hidden = true;
+    const links = $$(".link-edit-row", el.pmLinksList)
+      .map((r) => ({ label: $(".l-lbl", r).value.trim(), url: $(".l-url", r).value.trim() }))
+      .filter((l) => l.url);
+    const payload = {
+      title: el.pmName.value.trim() || "untitled project",
+      artist: el.pmArtist.value.trim() || state.user,
+      user: state.user,
+      owner: state.user,
+      visibility: el.pmVis.value,
+      description: el.pmDesc.value.trim(),
+      allowDownload: el.pmDl.checked,
+      cover: state.draftCover,
+      links,
+    };
+    try {
+      const res = state.editingProjectId
+        ? await api(`/api/projects/${state.editingProjectId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+        : await api("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      el.projectModal.hidden = true;
+      toast(state.editingProjectId ? "Project updated" : "Project created");
+      window.location.hash = `#/p/${res.project.id}`;
+      if (state.editingProjectId) { state.activeProject = res.project; renderProject(); }
+    } catch (err) { el.pmError.hidden = false; el.pmError.textContent = err.message; }
+  });
+
+  // Track / Version Modal
+  function updateAudioPreview() {
+    el.tmAudioEmpty.hidden = Boolean(state.draftAudio);
+    el.tmAudioFilled.hidden = !state.draftAudio;
+    if (state.draftAudio) {
+      el.tmAudioName.textContent = state.draftAudio.originalName;
+      el.tmAudioPreview.src = state.draftAudio.url;
+    } else {
+      el.tmAudioPreview.pause();
+      el.tmAudioPreview.removeAttribute("src");
+    }
+  }
+  function openTrackModal(mode, trackId = null) {
+    state.trackModalMode = mode;
+    state.targetTrackId = trackId;
+    state.draftAudio = null;
+    updateAudioPreview();
+    el.tmTitle.textContent = mode === "version" ? "Add mix version (.mp3)" : "Add .mp3 track";
+    el.tmSubmit.textContent = mode === "version" ? "Upload version" : "Save track";
+    el.tmMetaFields.hidden = mode === "version";
+    el.tmName.value = "";
+    el.tmBpm.value = "";
+    el.tmKey.value = "";
+    el.tmVerLabel.value = mode === "version" ? `v${(activeTrack()?.versions?.length || 1) + 1} · Mix update` : "v1 · Initial mix";
+    el.tmError.hidden = true;
+    el.trackModal.hidden = false;
+  }
+  el.tmClose.addEventListener("click", () => { el.trackModal.hidden = true; });
+  el.tmCancel.addEventListener("click", () => { el.trackModal.hidden = true; });
+  el.tmAudioZone.addEventListener("click", (e) => { if (!e.target.closest("button") && !e.target.closest("audio")) el.tmAudioInput.click(); });
+  el.tmAudioRemove.addEventListener("click", (e) => { e.stopPropagation(); state.draftAudio = null; updateAudioPreview(); });
+  el.tmAudioPreview.addEventListener("loadedmetadata", () => {
+    if (state.draftAudio && Number.isFinite(el.tmAudioPreview.duration)) {
+      state.draftAudio.duration = Number(el.tmAudioPreview.duration.toFixed(2));
+    }
+  });
+  el.tmAudioInput.addEventListener("change", async () => {
+    const f = el.tmAudioInput.files?.[0];
+    el.tmAudioInput.value = "";
+    if (!f) return;
+    el.tmError.hidden = true;
+    try {
+      state.draftAudio = await uploadFile(f, "audio");
+      if (!el.tmName.value.trim()) el.tmName.value = f.name.replace(/\.mp3$/i, "");
+      updateAudioPreview();
+    } catch (err) { el.tmError.hidden = false; el.tmError.textContent = err.message; }
+  });
+  el.tmForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el.tmError.hidden = true;
+    if (!state.draftAudio) { el.tmError.hidden = false; el.tmError.textContent = "Upload an .mp3 file first."; return; }
+    try {
+      const p = state.activeProject;
+      const res = state.trackModalMode === "version"
+        ? await api(`/api/projects/${p.id}/tracks/${state.targetTrackId}/versions`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ user: state.user, label: el.tmVerLabel.value.trim(), audio: state.draftAudio }),
+          })
+        : await api(`/api/projects/${p.id}/tracks`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              user: state.user,
+              title: el.tmName.value.trim(),
+              bpm: el.tmBpm.value.trim(),
+              key: el.tmKey.value.trim(),
+              versionLabel: el.tmVerLabel.value.trim(),
+              audio: state.draftAudio,
+            }),
+          });
+      state.activeProject = res.project;
+      if (res.track) state.activeTrackId = res.track.id;
+      el.trackModal.hidden = true;
+      toast(state.trackModalMode === "version" ? "Mix version added" : "Track added");
+      loadTrackAudio(activeTrack(), false, 0);
+      renderProject();
+    } catch (err) { el.tmError.hidden = false; el.tmError.textContent = err.message; }
+  });
+
+  // Producer Directory (#/members)
+  function memberRowHtml(m) {
+    const isSelf = (m.handle || "").toLowerCase() === state.user.toLowerCase();
+    const metaParts = [
+      m.location ? m.location : "",
+      m.gear ? m.gear : "",
+    ].filter(Boolean);
+    return `<div class="member-row" data-handle="${esc(m.handle)}">
+      <a href="#/u/${encodeURIComponent(m.handle)}" class="avatar-lg" aria-label="${esc(m.displayName || m.handle)}">${avatarInner(m, m.handle)}</a>
+      <div class="member-info">
+        <div class="member-name-row">
+          <a href="#/u/${encodeURIComponent(m.handle)}" class="member-display">${esc(m.displayName || m.handle)}</a>
+          <a href="#/u/${encodeURIComponent(m.handle)}" class="member-handle">@${esc(m.handle)}</a>
+        </div>
+        ${m.bio ? `<p class="member-bio">${esc(m.bio)}</p>` : ""}
+        <div class="member-stats">${[
+          `${m.publicProjectCount} ${m.publicProjectCount === 1 ? "public project" : "public projects"}`,
+          `${m.followerCount} ${m.followerCount === 1 ? "follower" : "followers"}`,
+          ...metaParts,
+        ].map(esc).join(" · ")}</div>
+      </div>
+      <div class="member-actions">
+        ${isSelf
+          ? `<a href="#/u/${encodeURIComponent(m.handle)}" class="btn btn-secondary btn-sm">View profile</a>`
+          : `<button type="button" class="btn ${m.isFollowing ? "btn-secondary" : "btn-primary"} btn-sm" data-follow-handle="${esc(m.handle)}">${m.isFollowing ? "Following" : "Follow"}</button>`}
+      </div>
+    </div>`;
+  }
+
+  async function fetchMembers(q = "") {
+    try {
+      const qs = new URLSearchParams({ user: state.user });
+      if (q.trim()) qs.set("q", q.trim());
+      const data = await api(`/api/profiles?${qs.toString()}`);
+      const list = data.profiles || [];
+      if (!q.trim()) state.profiles = list;
+      if (!list.length) {
+        el.membersList.innerHTML = `<div class="empty-state"><p class="empty-title">No producers matched</p><p class="empty-desc">Try searching a different handle, name, location, or DAW.</p></div>`;
+        return;
+      }
+      el.membersList.innerHTML = list.map(memberRowHtml).join("");
+    } catch (err) { toast(err.message); }
+  }
+
+  async function toggleFollow(handle) {
+    if (!requireSignedIn("Sign in to follow producers.")) return null;
+    try {
+      const res = await api(`/api/profiles/${encodeURIComponent(handle)}/follow`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user: state.user }),
+      });
+      toast(res.isFollowing ? `Following @${handle}` : `Unfollowed @${handle}`);
+      return res;
+    } catch (err) {
+      toast(err.message);
+      return null;
+    }
+  }
+
+  // Producer Profile Page (#/u/:handle)
+  async function loadProfile(handle) {
+    try {
+      const data = await api(`/api/profiles/${encodeURIComponent(handle)}?user=${encodeURIComponent(state.user)}`);
+      state.activeProfileData = data;
+      if (data.profile.isSelf) {
+        state.currentProfile = data.profile;
+        syncHeaderAvatar(data.profile);
+      }
+      renderProfile();
+    } catch (err) {
+      el.profileContent.innerHTML = `<div class="empty-state"><p class="empty-title">Cannot load profile</p><p class="empty-desc">${esc(err.message)}</p><a href="#/members" class="btn btn-secondary">All producers</a></div>`;
+    }
+  }
+
+  function renderProfile() {
+    const data = state.activeProfileData;
+    if (!data) return;
+    const { profile: p, projects = [], featuredProject = null, followingList = [] } = data;
+    const metaParts = [
+      `@${p.handle}`,
+      p.location || "",
+      p.gear || "",
+    ].filter(Boolean);
+    const linksHtml = (p.links || []).length
+      ? `<div class="links-row">${p.links.map((l) => `<a class="ext-pill" href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.label || l.platform)}</a>`).join("")}</div>`
+      : "";
+
+    const pinnedHtml = featuredProject
+      ? `<div class="pinned-box" data-open-pid="${esc(featuredProject.id)}" role="button" tabindex="0">
+           <div class="pinned-thumb">
+             ${featuredProject.cover
+               ? `<img src="${esc(featuredProject.cover.url)}" alt="${esc(featuredProject.title)}" />`
+               : `<span class="sleeve-blank">${esc(featuredProject.title.slice(0, 1))}</span>`}
+           </div>
+           <div class="member-info">
+             <span class="pinned-label">Pinned project · ${esc(featuredProject.visibility)}</span>
+             <h3 class="pinned-title">${esc(featuredProject.title)}</h3>
+             <span class="member-stats">${featuredProject.trackCount} ${featuredProject.trackCount === 1 ? "track" : "tracks"}${featuredProject.totalDuration ? ` · ${fmtTime(featuredProject.totalDuration)}` : ""}</span>
+           </div>
+           <span class="btn btn-secondary btn-sm">Listen</span>
+         </div>`
+      : "";
+
+    const tabBody = state.profileTab === "following"
+      ? (followingList.length
+          ? `<section class="members-list">${followingList.map(memberRowHtml).join("")}</section>`
+          : `<div class="empty-state"><p class="empty-title">Not following anyone yet</p><p class="empty-desc">Browse the producer directory to follow pages you like.</p><a href="#/members" class="btn btn-secondary">Browse producers</a></div>`)
+      : (projects.length
+          ? `<section class="project-grid">${projects.map(projectCardHtml).join("")}</section>`
+          : `<div class="empty-state"><p class="empty-title">${p.isSelf ? "No projects yet" : "No public projects yet"}</p><p class="empty-desc">${p.isSelf ? "Create an untitled folder to start sharing .mp3 demos." : `@${esc(p.handle)} hasn't published a public project yet.`}</p>${p.isSelf ? `<button type="button" class="btn btn-primary" data-prof-action="new-project">New project</button>` : ""}</div>`);
+
+    el.profileContent.innerHTML = `
+      <section class="prof-hero">
+        <div class="avatar-lg avatar-xl">${avatarInner(p, p.handle)}</div>
+        <div class="prof-hero-main">
+          <h1 class="prof-display">${esc(p.displayName || p.handle)}</h1>
+          <div class="prof-meta-line">${metaParts.map(esc).join(" · ")}</div>
+          ${p.bio ? `<p class="prof-bio">${esc(p.bio)}</p>` : ""}
+          ${linksHtml}
+          <div class="prof-stats-bar">
+            <span><strong>${p.projectCount}</strong> ${p.projectCount === 1 ? "project" : "projects"}</span>
+            <span><strong>${p.trackCount}</strong> ${p.trackCount === 1 ? "track" : "tracks"}</span>
+            <span><strong>${p.followerCount}</strong> ${p.followerCount === 1 ? "follower" : "followers"}</span>
+            <span><strong>${p.followingCount}</strong> following</span>
+          </div>
+        </div>
+        <div class="prof-hero-actions">
+          ${p.isSelf
+            ? `<button type="button" class="btn btn-primary btn-sm" data-prof-action="edit">Edit profile</button><button type="button" class="btn btn-secondary btn-sm" data-prof-action="settings">Account</button>`
+            : `<button type="button" class="btn ${p.isFollowing ? "btn-secondary" : "btn-primary"} btn-sm" data-follow-handle="${esc(p.handle)}">${p.isFollowing ? "Following" : "Follow"}</button>`}
+          <button type="button" class="btn btn-secondary btn-sm" data-prof-action="share">Copy link</button>
+        </div>
+      </section>
+
+      ${pinnedHtml}
+
+      <nav class="prof-tabs" role="tablist" aria-label="Profile sections">
+        <button type="button" class="prof-tab${state.profileTab === "projects" ? " active" : ""}" data-prof-tab="projects">Projects (${projects.length})</button>
+        <button type="button" class="prof-tab${state.profileTab === "following" ? " active" : ""}" data-prof-tab="following">Following (${followingList.length})</button>
+      </nav>
+
+      <div class="prof-tab-body">${tabBody}</div>
+    `;
+  }
+
+  // Edit Profile Modal
+  function updateEpAvatarPreview() {
+    if (state.draftAvatar?.url) {
+      el.epAvatarPreview.innerHTML = `<img src="${esc(state.draftAvatar.url)}" alt="${esc(state.user)}" />`;
+      el.epAvatarRemove.hidden = false;
+    } else {
+      const label = (el.epDisplay.value.trim() || state.user || "Y").slice(0, 1).toUpperCase();
+      el.epAvatarPreview.textContent = label;
+      el.epAvatarRemove.hidden = true;
+    }
+  }
+
+  function addEpLinkRow(label = "", url = "") {
+    if ($$(".link-edit-row", el.epLinksList).length >= 6) {
+      toast("Maximum 6 links");
+      return;
+    }
+    const r = document.createElement("div");
+    r.className = "link-edit-row";
+    r.innerHTML = `<input class="input ep-l-lbl" placeholder="Label" value="${esc(label)}" maxlength="60" /><input class="input ep-l-url" type="url" placeholder="https://soundcloud.com/…" value="${esc(url)}" /><button type="button" class="icon-btn ep-l-rm" aria-label="Remove link">×</button>`;
+    r.querySelector(".ep-l-rm").addEventListener("click", () => r.remove());
+    el.epLinksList.appendChild(r);
+  }
+
+  async function openEditProfileModal() {
+    el.epError.hidden = true;
+    try {
+      const data = await api(`/api/profiles/${encodeURIComponent(state.user)}?user=${encodeURIComponent(state.user)}`);
+      const p = data.profile;
+      const owned = data.projects || [];
+      el.epDisplay.value = p.displayName || p.handle;
+      el.epLocation.value = p.location || "";
+      el.epBio.value = p.bio || "";
+      el.epGear.value = p.gear || "";
+      state.draftAvatar = p.avatar ? { ...p.avatar } : null;
+      updateEpAvatarPreview();
+
+      el.epFeatured.innerHTML = `<option value="">None</option>` + owned
+        .map((pr) => `<option value="${esc(pr.id)}">${esc(pr.title)} (${esc(pr.visibility)})</option>`)
+        .join("");
+      el.epFeatured.value = p.featuredProjectId || "";
+
+      el.epLinksList.innerHTML = "";
+      if (p.links?.length) p.links.forEach((l) => addEpLinkRow(l.label, l.url));
+      else addEpLinkRow("", "");
+
+      el.editProfileModal.hidden = false;
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  function openAccountMenu() {
+    if (!requireSignedIn("Sign in to manage your account.")) return;
+    syncAuthUI();
+    el.profileModal.hidden = false;
+  }
+
+  function openAccountSettingsModal() {
+    if (!requireSignedIn("Sign in to access account settings.")) return;
+    const acc = state.account;
+    el.acctHandleMeta.textContent = `@${acc.handle}`;
+    el.acctJoinedMeta.textContent = acc.createdAt ? `Joined ${new Date(acc.createdAt).toLocaleDateString()}` : "";
+    el.acctEmail.value = acc.email || "";
+    el.acctCurPw.value = "";
+    el.acctNewPw.value = "";
+    el.acctDelPw.value = "";
+    el.acctEmailError.hidden = true;
+    el.acctPwError.hidden = true;
+    el.acctDelError.hidden = true;
+    el.acctDelForm.hidden = true;
+    el.acctDelToggle.hidden = false;
+    el.acctModal.hidden = false;
+  }
+
+  // Members & Profile events
+  el.membersSearch.addEventListener("input", () => {
+    clearTimeout(state.searchTimer);
+    state.searchTimer = setTimeout(() => fetchMembers(el.membersSearch.value), 160);
+  });
+
+  el.membersList.addEventListener("click", async (e) => {
+    const fb = e.target.closest("[data-follow-handle]");
+    if (!fb) return;
+    const res = await toggleFollow(fb.dataset.followHandle);
+    if (res) fetchMembers(el.membersSearch.value);
+  });
+
+  el.profileContent.addEventListener("click", async (e) => {
+    if (e.target.closest(".profile-link")) return;
+    const fb = e.target.closest("[data-follow-handle]");
+    if (fb) {
+      const target = fb.dataset.followHandle;
+      const res = await toggleFollow(target);
+      if (res && state.activeProfileHandle) loadProfile(state.activeProfileHandle);
+      return;
+    }
+    const tab = e.target.closest("[data-prof-tab]");
+    if (tab) {
+      state.profileTab = tab.dataset.profTab;
+      renderProfile();
+      return;
+    }
+    const act = e.target.closest("[data-prof-action]");
+    if (act) {
+      if (act.dataset.profAction === "edit") openEditProfileModal();
+      else if (act.dataset.profAction === "settings") openAccountSettingsModal();
+      else if (act.dataset.profAction === "new-project") openProjectModal();
+      else if (act.dataset.profAction === "share") {
+        const url = `${window.location.origin}/#/u/${encodeURIComponent(state.activeProfileHandle || state.user)}`;
+        try { await navigator.clipboard.writeText(url); toast("Profile link copied"); }
+        catch { toast(url); }
+      }
+      return;
+    }
+    const pinned = e.target.closest("[data-open-pid]");
+    if (pinned) { window.location.hash = `#/p/${pinned.dataset.openPid}`; return; }
+    const card = e.target.closest(".project-card");
+    if (card) window.location.hash = `#/p/${card.dataset.pid}`;
+  });
+
+  el.profileContent.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    if (e.target.closest("a, button")) return;
+    const pinned = e.target.closest("[data-open-pid]");
+    if (pinned) { e.preventDefault(); window.location.hash = `#/p/${pinned.dataset.openPid}`; return; }
+    const card = e.target.closest(".project-card");
+    if (card) { e.preventDefault(); window.location.hash = `#/p/${card.dataset.pid}`; }
+  });
+
+  // Top controls
+  el.galleryTabs.addEventListener("click", (e) => {
+    const b = e.target.closest(".tab-btn");
+    if (!b) return;
+    state.view = b.dataset.view;
+    fetchGallery();
+  });
+  el.projectGrid.addEventListener("click", (e) => {
+    if (e.target.closest(".profile-link")) return;
+    const c = e.target.closest(".ledger-row, .project-card");
+    if (c) window.location.hash = `#/p/${c.dataset.pid}`;
+  });
+  el.projectGrid.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && !e.target.closest("a, button")) {
+      const c = e.target.closest(".ledger-row, .project-card");
+      if (c) { e.preventDefault(); window.location.hash = `#/p/${c.dataset.pid}`; }
+    }
+  });
+  el.newProjectBtn.addEventListener("click", () => openProjectModal());
+  el.emptyNewBtn.addEventListener("click", () => {
+    if (state.view === "mine" && !state.account) openAuthModal("login");
+    else openProjectModal();
+  });
+  el.themeToggle.addEventListener("click", () => applyTheme(state.theme === "dark" ? "light" : "dark"));
+  el.signinBtn.addEventListener("click", () => openAuthModal("login"));
+  el.profileBtn.addEventListener("click", openAccountMenu);
+  el.profClose.addEventListener("click", () => { el.profileModal.hidden = true; });
+  el.profViewBtn.addEventListener("click", () => {
+    el.profileModal.hidden = true;
+    window.location.hash = `#/u/${encodeURIComponent(state.user)}`;
+  });
+  el.profEditBtn.addEventListener("click", () => {
+    el.profileModal.hidden = true;
+    openEditProfileModal();
+  });
+  el.profSettingsBtn.addEventListener("click", () => {
+    el.profileModal.hidden = true;
+    openAccountSettingsModal();
+  });
+  el.profLogoutBtn.addEventListener("click", async () => {
+    try { await api("/api/auth/logout", { method: "POST" }); } catch {}
+    setAuthSession(null, null);
+    el.profileModal.hidden = true;
+    toast("Signed out");
+    handleHash();
+  });
+
+  // Auth modal events
+  el.authClose.addEventListener("click", () => { el.authModal.hidden = true; });
+  el.authCancelLogin.addEventListener("click", () => { el.authModal.hidden = true; });
+  el.authCancelReg.addEventListener("click", () => { el.authModal.hidden = true; });
+  el.authTabLogin.addEventListener("click", () => openAuthModal("login"));
+  el.authTabRegister.addEventListener("click", () => openAuthModal("register"));
+
+  el.loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el.loginError.hidden = true;
+    try {
+      const data = await api("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          identifier: el.loginId.value.trim(),
+          password: el.loginPw.value,
+        }),
+      });
+      setAuthSession(data.user, data.profile);
+      el.loginPw.value = "";
+      el.authModal.hidden = true;
+      toast(`Signed in as @${data.user.handle}`);
+      handleHash();
+    } catch (err) {
+      el.loginError.hidden = false;
+      el.loginError.textContent = err.message;
+    }
+  });
+
+  el.registerForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el.regError.hidden = true;
+    if (el.regPw.value !== el.regPw2.value) {
+      el.regError.hidden = false;
+      el.regError.textContent = "Passwords do not match.";
+      return;
+    }
+    try {
+      const data = await api("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          handle: el.regHandle.value.trim(),
+          email: el.regEmail.value.trim(),
+          displayName: el.regDisplay.value.trim(),
+          password: el.regPw.value,
+        }),
+      });
+      setAuthSession(data.user, data.profile);
+      el.regPw.value = "";
+      el.regPw2.value = "";
+      el.authModal.hidden = true;
+      toast(`Welcome, @${data.user.handle}`);
+      handleHash();
+    } catch (err) {
+      el.regError.hidden = false;
+      el.regError.textContent = err.message;
+    }
+  });
+
+  // Account settings modal events
+  el.acctClose.addEventListener("click", () => { el.acctModal.hidden = true; });
+  el.acctEmailForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el.acctEmailError.hidden = true;
+    try {
+      const data = await api("/api/auth/account", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: el.acctEmail.value.trim() }),
+      });
+      setAuthSession(data.user, state.currentProfile);
+      toast("Email updated");
+    } catch (err) {
+      el.acctEmailError.hidden = false;
+      el.acctEmailError.textContent = err.message;
+    }
+  });
+
+  el.acctPwForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el.acctPwError.hidden = true;
+    try {
+      await api("/api/auth/account", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: el.acctCurPw.value,
+          newPassword: el.acctNewPw.value,
+        }),
+      });
+      el.acctCurPw.value = "";
+      el.acctNewPw.value = "";
+      toast("Password updated");
+    } catch (err) {
+      el.acctPwError.hidden = false;
+      el.acctPwError.textContent = err.message;
+    }
+  });
+
+  el.acctDelToggle.addEventListener("click", () => {
+    el.acctDelToggle.hidden = true;
+    el.acctDelForm.hidden = false;
+    el.acctDelPw.focus();
+  });
+  el.acctDelCancel.addEventListener("click", () => {
+    el.acctDelForm.hidden = true;
+    el.acctDelToggle.hidden = false;
+    el.acctDelError.hidden = true;
+    el.acctDelPw.value = "";
+  });
+  el.acctDelForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el.acctDelError.hidden = true;
+    try {
+      await api("/api/auth/account", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: el.acctDelPw.value }),
+      });
+      setAuthSession(null, null);
+      el.acctModal.hidden = true;
+      toast("Account deleted");
+      window.location.hash = "#/";
+      handleHash();
+    } catch (err) {
+      el.acctDelError.hidden = false;
+      el.acctDelError.textContent = err.message;
+    }
+  });
+
+  // Edit Profile modal events
+  el.epClose.addEventListener("click", () => { el.editProfileModal.hidden = true; });
+  el.epCancel.addEventListener("click", () => { el.editProfileModal.hidden = true; });
+  el.epDisplay.addEventListener("input", () => { if (!state.draftAvatar) updateEpAvatarPreview(); });
+  el.epAvatarUpload.addEventListener("click", () => el.epAvatarInput.click());
+  el.epAvatarRemove.addEventListener("click", () => { state.draftAvatar = null; updateEpAvatarPreview(); });
+  el.epAvatarInput.addEventListener("change", async () => {
+    const f = el.epAvatarInput.files?.[0];
+    el.epAvatarInput.value = "";
+    if (!f) return;
+    el.epError.hidden = true;
+    try {
+      state.draftAvatar = await uploadFile(f, "image");
+      updateEpAvatarPreview();
+    } catch (err) {
+      el.epError.hidden = false;
+      el.epError.textContent = err.message;
+    }
+  });
+  el.epAddLink.addEventListener("click", () => addEpLinkRow("", ""));
+  el.epForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!requireSignedIn("Sign in to edit your profile.")) return;
+    el.epError.hidden = true;
+    const links = $$(".link-edit-row", el.epLinksList)
+      .map((r) => ({ label: $(".ep-l-lbl", r).value.trim(), url: $(".ep-l-url", r).value.trim() }))
+      .filter((l) => l.url);
+    const payload = {
+      displayName: el.epDisplay.value.trim() || state.user,
+      location: el.epLocation.value.trim(),
+      bio: el.epBio.value.trim(),
+      gear: el.epGear.value.trim(),
+      avatar: state.draftAvatar,
+      featuredProjectId: el.epFeatured.value || null,
+      links,
+    };
+    try {
+      const res = await api(`/api/profiles/${encodeURIComponent(state.user)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      state.currentProfile = res.profile;
+      syncAuthUI();
+      el.editProfileModal.hidden = true;
+      toast("Profile updated");
+      if (state.activeProfileHandle && state.activeProfileHandle.toLowerCase() === state.user.toLowerCase()) {
+        loadProfile(state.activeProfileHandle);
+      } else if (!el.viewMembers.hidden) {
+        fetchMembers(el.membersSearch.value);
+      }
+    } catch (err) {
+      el.epError.hidden = false;
+      el.epError.textContent = err.message;
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    const typing = ["input", "textarea", "select"].includes((e.target.tagName || "").toLowerCase());
+    if (e.key === "Escape") {
+      el.projectModal.hidden = true;
+      el.trackModal.hidden = true;
+      el.profileModal.hidden = true;
+      el.authModal.hidden = true;
+      el.acctModal.hidden = true;
+      el.editProfileModal.hidden = true;
+      return;
+    }
+    if (typing) return;
+    if (e.code === "Space" && state.activeProject && activeTrack()) {
+      e.preventDefault();
+      if (el.audio.paused) loadTrackAudio(activeTrack(), true);
+      else el.audio.pause();
+    }
+  });
+
+  // Hero actions & scroll-linked hairline
+  el.heroNewBtn?.addEventListener("click", () => openProjectModal());
+  el.heroFeature?.addEventListener("click", (e) => {
+    if (e.target.closest(".profile-link")) return;
+    const frame = e.target.closest("[data-open-pid]");
+    if (frame) window.location.hash = `#/p/${frame.dataset.openPid}`;
+  });
+  el.heroFeature?.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && !e.target.closest("a, button")) {
+      const frame = e.target.closest("[data-open-pid]");
+      if (frame) { e.preventDefault(); window.location.hash = `#/p/${frame.dataset.openPid}`; }
+    }
+  });
+
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  let scrollRaf = 0;
+  function updateScrollProgress() {
+    scrollRaf = 0;
+    if (!el.scrollProgress) return;
+    if (reducedMotion?.matches) {
+      el.scrollProgress.style.transform = "scaleX(0)";
+      return;
+    }
+    const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    const ratio = document.documentElement.scrollHeight <= window.innerHeight + 2
+      ? 0
+      : Math.max(0, Math.min(1, window.scrollY / max));
+    el.scrollProgress.style.transform = `scaleX(${ratio.toFixed(4)})`;
+  }
+  window.addEventListener("scroll", () => {
+    if (!scrollRaf) scrollRaf = window.requestAnimationFrame(updateScrollProgress);
+  }, { passive: true });
+  window.addEventListener("resize", () => {
+    if (!scrollRaf) scrollRaf = window.requestAnimationFrame(updateScrollProgress);
+  }, { passive: true });
+
+  // Boot
+  (async () => {
+    applyTheme(state.theme);
+    await loadSession();
+    handleHash();
+    updateScrollProgress();
+  })();
+})();

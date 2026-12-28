@@ -1,0 +1,13 @@
+services:
+  storyden:
+    image: ghcr.io/southclaws/storyden:latest
+    container_name: ephoria-storyden
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/storyden/data
+    environment:
+      - PUBLIC_WEB_ADDRESS=${PUBLIC_WEB_ADDRESS:-http://localhost:8000}
+      - PUBLIC_API_ADDRESS=${PUBLIC_API_ADDRESS:-http://localhost:8000}
+      - LOG_LEVEL=info

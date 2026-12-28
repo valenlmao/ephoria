@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<!-- Hallmark · macrostructure: flarum-discussion-stream · theme: monolith-paper / carbon-pressing · genre: modern-minimal
+     pre-emit critique: P5 H5 E5 S5 R5 V5
+     slop test: pass -->
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ephoria — Music Producer Forum</title>
+  <meta name="description" content="A minimal Flarum-inspired forum for music producers to share sample packs, music demos, software, and timestamped feedback." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Montserrat:wght@200;300;400&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Flarum-style App Header -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="header-left">
+        <button type="button" class="icon-btn back-btn" id="header-back-btn" aria-label="Back to discussions" hidden>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <a href="#/" class="brand" id="brand-link" aria-label="ephoria home">
+          <span class="brand-word">ephoria</span>
+        </a>
+      </div>
+
+      <div class="header-right">
+        <div class="search-wrap" role="search">
+          <svg class="search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <line x1="20" y1="20" x2="16.2" y2="16.2" />
+          </svg>
+          <input
+            type="search"
+            id="search-input"
+            class="search-input"
+            placeholder="Search Forum"
+            autocomplete="off"
+            aria-label="Search discussions"
+          />
+          <kbd class="search-kbd" aria-hidden="true">/</kbd>
+        </div>
+
+        <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle dark mode" title="Toggle theme">
+          <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+          </svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+          </svg>
+        </button>
+
+        <!-- Notifications Bell (Flarum core) -->
+        <div class="notif-wrap">
+          <button type="button" class="icon-btn notif-btn" id="notif-btn" aria-label="Notifications" aria-expanded="false">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            </svg>
+            <span class="notif-badge" id="notif-badge" hidden>0</span>
+          </button>
+
+          <div class="notif-dropdown" id="notif-dropdown" hidden>
+            <div class="notif-head">
+              <span>Notifications</span>
+              <button type="button" class="text-btn" id="notif-read-all-btn">Mark all read</button>
+            </div>
+            <div class="notif-list" id="notif-list"></div>
+          </div>
+        </div>
+
+        <button type="button" class="profile-btn" id="profile-btn" aria-label="Producer profile">
+          <span class="profile-avatar" id="profile-avatar">Y</span>
+          <span class="profile-name" id="profile-name">you</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- View 1: IndexPage (Discussion List) -->
+  <div id="view-index">
+    <section class="hero" id="welcome-hero">
+      <div class="hero-inner">
+        <button type="button" class="hero-close" id="hero-close-btn" aria-label="Dismiss welcome banner">×</button>
+        <h1 class="hero-title" id="hero-title">Welcome to ephoria</h1>
+        <p class="hero-subtitle" id="hero-subtitle">A minimal forum for music producers to share sample packs, music demos, and software.</p>
+      </div>
+    </section>
+
+    <main class="container index-layout">
+      <aside class="index-nav" aria-label="Forum navigation">
+        <button type="button" class="btn btn-primary btn-block" id="new-discussion-btn">
+          Start a Discussion
+        </button>
+
+        <nav class="side-nav" id="primary-nav" aria-label="Views">
+          <button type="button" class="side-item active" data-view="all">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span class="side-label">All Discussions</span>
+            <span class="side-count" data-count="all">0</span>
+          </button>
+          <button type="button" class="side-item" data-view="following">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            <span class="side-label">Following</span>
+            <span class="side-count" data-count="saved">0</span>
+          </button>
+          <button type="button" class="side-item" data-view="tags">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+            <span class="side-label">Tags</span>
+          </button>
+        </nav>
+
+        <div class="nav-divider"></div>
+
+        <nav class="side-nav" id="category-nav" aria-label="Primary tags">
+          <button type="button" class="side-item" data-cat="sample-pack">
+            <span class="tag-swatch swatch-soft" aria-hidden="true"></span>
+            <span class="side-label">Sample Packs</span>
+            <span class="side-count" data-count="sample-pack">0</span>
+          </button>
+          <button type="button" class="side-item" data-cat="music-demo">
+            <span class="tag-swatch swatch-solid" aria-hidden="true"></span>
+            <span class="side-label">Music Demos</span>
+            <span class="side-count" data-count="music-demo">0</span>
+          </button>
+          <button type="button" class="side-item" data-cat="software">
+            <span class="tag-swatch swatch-outline" aria-hidden="true"></span>
+            <span class="side-label">Software</span>
+            <span class="side-count" data-count="software">0</span>
+          </button>
+        </nav>
+
+        <div class="nav-divider"></div>
+
+        <div class="side-tags" id="side-tags" aria-label="Secondary tags"></div>
+      </aside>
+
+      <section class="index-results" aria-live="polite">
+        <div class="index-toolbar">
+          <div class="toolbar-left">
+            <label class="sr-only" for="sort-select">Sort discussions</label>
+            <select id="sort-select" class="sort-select">
+              <option value="latest">Latest</option>
+              <option value="top">Top</option>
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+            </select>
+            <div class="active-filters" id="active-filters" hidden></div>
+          </div>
+
+          <div class="toolbar-right">
+            <button type="button" class="icon-btn" id="mark-read-btn" title="Mark all as read" aria-label="Mark all discussions as read">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            </button>
+            <button type="button" class="icon-btn" id="refresh-btn" title="Refresh" aria-label="Refresh discussions">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="discussion-list" id="discussion-list"></div>
+
+        <div class="empty-state" id="empty-state" hidden>
+          <p class="empty-title">No discussions found</p>
+          <p class="empty-desc">Try clearing your filters or start a new discussion.</p>
+          <button type="button" class="btn btn-secondary" id="empty-reset-btn">Clear filters</button>
+        </div>
+
+        <footer class="colophon">
+          <p><strong>ephoria · local prototype.</strong> Direct uploads: <code>.mp3</code> audio (25 MB) &amp; images (5 MB) only. Share WAVs, zips, and installers via links.</p>
+          <div class="colophon-keys">
+            <span><kbd>/</kbd> search</span>
+            <span><kbd>C</kbd> compose</span>
+            <span><kbd>Space</kbd> play</span>
+            <span><kbd>Esc</kbd> close</span>
+          </div>
+        </footer>
+      </section>
+    </main>
+  </div>
+
+  <!-- View 2: TagsPage (Flarum tags overview) -->
+  <div id="view-tags" hidden>
+    <section class="hero hero-compact">
+      <div class="hero-inner">
+        <h1 class="hero-title">Tags</h1>
+        <p class="hero-subtitle">Browse sample packs, music demos, software, and community topics.</p>
+      </div>
+    </section>
+
+    <main class="container tags-page">
+      <div class="tag-tiles" id="tag-tiles"></div>
+      <div class="secondary-tags-section">
+        <h2 class="subheading">Secondary Tags</h2>
+        <div class="secondary-tags-cloud" id="secondary-tags-cloud"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- View 3: DiscussionPage (Full-page Flarum PostStream + Scrubber) -->
+  <div id="view-discussion" hidden>
+    <section class="discussion-hero" id="discussion-hero"></section>
+
+    <main class="container discussion-layout">
+      <section class="post-stream" id="post-stream" aria-label="Discussion posts"></section>
+
+      <aside class="discussion-nav" aria-label="Discussion controls">
+        <div id="discussion-controls"></div>
+
+        <!-- Iconic Flarum Vertical Post Stream Scrubber -->
+        <div class="scrubber" id="post-scrubber" aria-label="Post stream scrubber">
+          <button type="button" class="scrubber-jump" id="scrubber-first-btn">Original Post</button>
+          <div class="scrubber-track" id="scrubber-track" role="slider" aria-label="Jump to post" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1">
+            <div class="scrubber-scrollbar" id="scrubber-scrollbar">
+              <div class="scrubber-handle"></div>
+              <div class="scrubber-info">
+                <span class="scrubber-count" id="scrubber-count">1 of 1 post</span>
+                <span class="scrubber-date" id="scrubber-date">—</span>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="scrubber-jump" id="scrubber-last-btn">Now</button>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Persistent bottom audio dock -->
+  <div class="audio-dock" id="audio-dock" hidden>
+    <audio id="global-audio" preload="metadata"></audio>
+    <div class="audio-dock-inner">
+      <div class="dock-left">
+        <button type="button" class="dock-icon-btn" id="dock-prev-btn" aria-label="Previous track">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+        </button>
+        <button type="button" class="dock-play-btn" id="dock-play-btn" aria-label="Play or pause">
+          <svg class="play-ico" viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          <svg class="pause-ico" viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+        </button>
+        <button type="button" class="dock-icon-btn" id="dock-next-btn" aria-label="Next track">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+        </button>
+        <button type="button" class="dock-track-meta" id="dock-open-post">
+          <span class="dock-title" id="dock-title">—</span>
+          <span class="dock-author" id="dock-author">—</span>
+        </button>
+      </div>
+
+      <div class="dock-center">
+        <span class="dock-time" id="dock-current">0:00</span>
+        <input type="range" min="0" max="100" value="0" step="0.1" class="dock-seek" id="dock-seek" aria-label="Seek audio" />
+        <span class="dock-time" id="dock-duration">0:00</span>
+      </div>
+
+      <div class="dock-right">
+        <a class="dock-icon-btn" id="dock-download" href="#" download title="Download .mp3" aria-label="Download mp3">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+        </a>
+        <button type="button" class="dock-icon-btn" id="dock-close-btn" aria-label="Close player">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Signature Flarum Bottom Slide-Up Composer -->
+  <section class="composer" id="composer" aria-label="Composer" hidden>
+    <div class="composer-bar">
+      <div class="composer-bar-left">
+        <span class="composer-heading" id="composer-heading">Start a Discussion</span>
+      </div>
+      <div class="composer-bar-actions">
+        <button type="button" class="icon-btn" id="composer-min-btn" title="Minimize" aria-label="Minimize composer">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="composer-expand-btn" title="Expand" aria-label="Expand composer">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="composer-close-btn" title="Close" aria-label="Close composer">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <form id="composer-form" class="composer-body" novalidate>
+      <!-- Discussion-only header fields -->
+      <div id="composer-discussion-fields" class="composer-top-fields">
+        <div class="composer-tag-row">
+          <div class="segmented" id="category-picker" role="radiogroup" aria-label="Primary tag">
+            <button type="button" class="seg-btn active" data-cat="sample-pack">Sample Pack</button>
+            <button type="button" class="seg-btn" data-cat="music-demo">Music Demo</button>
+            <button type="button" class="seg-btn" data-cat="software">Software</button>
+          </div>
+          <input type="text" id="post-title" class="input composer-title-input" placeholder="Discussion Title" maxlength="140" />
+        </div>
+      </div>
+
+      <!-- Markdown toolbar + preview toggle -->
+      <div class="editor-toolbar">
+        <div class="editor-tools">
+          <button type="button" class="tool-btn" data-md="bold" title="Bold"><strong>B</strong></button>
+          <button type="button" class="tool-btn" data-md="italic" title="Italic"><em>I</em></button>
+          <button type="button" class="tool-btn" data-md="quote" title="Quote">“”</button>
+          <button type="button" class="tool-btn" data-md="code" title="Code">&lt;/&gt;</button>
+          <button type="button" class="tool-btn" data-md="link" title="Link">Link</button>
+          <button type="button" class="tool-btn" id="composer-pin-time-btn" hidden>Pin time</button>
+        </div>
+        <div class="editor-mode-tabs">
+          <button type="button" class="mode-tab active" data-mode="write">Write</button>
+          <button type="button" class="mode-tab" data-mode="preview">Preview</button>
+        </div>
+      </div>
+
+      <textarea id="composer-textarea" class="textarea composer-textarea" rows="5" placeholder="Write a post… Markdown supported (**bold**, *italic*, `code`, > quote, @mentions, 0:04 timestamps)." maxlength="5000"></textarea>
+      <div id="composer-preview" class="composer-preview markdown-body" hidden></div>
+
+      <!-- Discussion-only attachments & metadata -->
+      <div id="composer-extras" class="composer-extras">
+        <details class="extras-details" open>
+          <summary class="extras-summary">Audio preview (<code>.mp3</code>), cover image, external links &amp; producer tags</summary>
+
+          <div class="meta-grid" id="meta-fields"></div>
+
+          <div class="upload-grid">
+            <div class="dropzone" id="audio-dropzone" data-kind="audio">
+              <input type="file" id="audio-input" accept=".mp3,audio/mpeg" hidden />
+              <div class="dropzone-empty" id="audio-empty">
+                <span class="dz-main">Audio preview (.mp3 only)</span>
+                <span class="dz-sub">Drop or browse · max 25 MB</span>
+              </div>
+              <div class="dropzone-filled" id="audio-filled" hidden>
+                <div class="dz-file-row">
+                  <span class="dz-file-name" id="audio-file-name"></span>
+                  <button type="button" class="text-btn danger" id="audio-remove-btn">Remove</button>
+                </div>
+                <audio id="composer-audio-preview" controls preload="metadata" class="dz-audio-preview"></audio>
+              </div>
+            </div>
+
+            <div class="dropzone" id="image-dropzone" data-kind="image">
+              <input type="file" id="image-input" accept=".jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp,image/gif" hidden />
+              <div class="dropzone-empty" id="image-empty">
+                <span class="dz-main">Cover image (JPG/PNG/WebP/GIF)</span>
+                <span class="dz-sub">Drop or browse · max 5 MB</span>
+              </div>
+              <div class="dropzone-filled" id="image-filled" hidden>
+                <img id="composer-image-preview" alt="Cover preview" class="dz-img-preview" />
+                <div class="dz-file-row">
+                  <span class="dz-file-name" id="image-file-name"></span>
+                  <button type="button" class="text-btn danger" id="image-remove-btn">Remove</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <p class="field-error" id="upload-error" role="alert" hidden></p>
+
+          <div class="field">
+            <div class="field-label-row">
+              <span class="field-label">External links</span>
+              <span class="field-hint">Google Drive, Dropbox, MEGA, SoundCloud, GitHub, YouTube…</span>
+            </div>
+            <div id="links-container" class="links-builder"></div>
+            <button type="button" class="text-btn add-link-btn" id="add-link-btn">+ Add link</button>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="post-tags">Secondary tags <span class="optional">(comma-separated, up to 6)</span></label>
+            <input type="text" id="post-tags" class="input" placeholder="e.g. drums, lofi, analog, free" />
+          </div>
+        </details>
+      </div>
+
+      <p class="field-error" id="composer-error" role="alert" hidden></p>
+
+      <div class="composer-footer">
+        <button type="button" class="btn btn-secondary" id="composer-cancel-btn">Discard</button>
+        <button type="submit" class="btn btn-primary" id="composer-submit-btn">Post Discussion</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Local producer profile modal -->
+  <div class="modal-backdrop centered" id="profile-backdrop" hidden>
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="profile-modal-title">Producer handle</h2>
+        <button type="button" class="icon-btn" id="profile-close-btn" aria-label="Close profile">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="profile-form" class="modal-form">
+        <p class="modal-note">Local prototype identity — no password required. Discussions, replies, likes, follows, mentions, and read states stay tied to this handle.</p>
+        <div class="field">
+          <label class="field-label" for="handle-input">Handle</label>
+          <input type="text" id="handle-input" class="input" maxlength="32" placeholder="e.g. kaito or studio.name" required />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="profile-cancel-btn">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Image lightbox -->
+  <div class="lightbox" id="lightbox" hidden>
+    <button type="button" class="lightbox-close" id="lightbox-close" aria-label="Close image">×</button>
+    <img id="lightbox-img" alt="Cover preview" />
+  </div>
+
+  <!-- Toast notifications -->
+  <div class="toast-region" id="toast-region" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

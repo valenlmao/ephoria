@@ -1,0 +1,252 @@
+================================================================================
+EPHORIA — PROJECT PROGRESS & HANDOFF SUMMARY
+Updated: 2026-12-28
+Repository: https://github.com/valenlmao/ephoria.git
+================================================================================
+
+Use this file to continue development cleanly on another account or machine.
+You can paste this entire file into a new AI coding session as initial context.
+
+--------------------------------------------------------------------------------
+1. PRODUCT OVERVIEW & USER PREFERENCES (KEEP STRICTLY)
+--------------------------------------------------------------------------------
+Project Name:
+  ephoria
+
+Purpose:
+  Minimal music producer forum and [untitled]-style listening workspace for
+  sharing sample packs, music demos, and software.
+
+Locked Design Rules (DO NOT BREAK):
+  - Pure BLACK & WHITE MONOCHROME ONLY (every hex token has R === G === B):
+      Light mode:
+        --color-bg:             #F9F9F9
+        --color-surface:        #FFFFFF
+        --color-surface-subtle: #EFEFEF
+        --color-surface-hover:  #F4F4F4
+        --color-border:         #E0E0E0
+        --color-border-strong:  #ADADAD
+        --color-ink:            #111111 (17.94:1 contrast vs #F9F9F9)
+        --color-ink-secondary:  #4D4D4D (8.03:1)
+        --color-ink-muted:      #6B6B6B (5.06:1)
+        --color-accent:         #111111
+        --color-accent-hover:   #2E2E2E
+        --color-accent-ink:     #FFFFFF
+      Dark mode:
+        --color-bg:             #0D0D0D
+        --color-surface:        #161616
+        --color-surface-subtle: #222222
+        --color-surface-hover:  #1C1C1C
+        --color-border:         #2D2D2D
+        --color-border-strong:  #4D4D4D
+        --color-ink:            #F5F5F5 (17.83:1 contrast vs #0D0D0D)
+        --color-ink-secondary:  #BDBDBD (10.34:1)
+        --color-ink-muted:      #949494 (6.41:1)
+        --color-accent:         #F5F5F5
+        --color-accent-hover:   #D6D6D6
+        --color-accent-ink:     #0D0D0D
+  - Font Pairing:
+      Display headings: Plus Jakarta Sans (500/600/700)
+      Body copy:        Inter (400/500/600, 16px, line-height 1.55)
+      Subtitles:        Montserrat (200/300/400 — thin 300 used for subtitles)
+      Metadata / mono:  JetBrains Mono (400/500)
+  - Branding:
+      TEXT-ONLY "ephoria" (NO logo mark, NO circle dot, NO SVG icon logo)
+  - Anti-Slop / Art Direction Rules:
+      - Asymmetrical editorial hero (left headline/subtitle/CTAs/real featured
+        release frame; right hairline-ruled Studio Index)
+      - Varied section rhythm (hero -> ruled Archive ledger -> 2-col spec strip)
+      - NO arrows anywhere (no <-, ->, up/down/northeast arrows in UI)
+      - NO decorative 01/02/03 zero-padded numbering (plain 1, 2, 3)
+      - NO heavy drop shadows, NO backdrop-filter glassmorphism, NO gradients
+      - NO card-in-card nesting (player deck & pinned band use hairline rules)
+      - NO inline colors/fonts outside :root / [data-theme="dark"]
+      - NO fabricated metrics, testimonials, or fake logos
+      - Global [hidden] { display: none !important; } rule kept intact
+      - overflow-x: clip on html & body (never hidden)
+      - minmax(0, 1fr) on all grid tracks (never bare 1fr)
+      - Calm entrance transition (settleIn) + scroll-linked 2px progress hairline
+        under sticky topbar, both respecting prefers-reduced-motion: reduce
+      - Mobile hard floor verified at 320px, 375px, 414px, 768px (zero overlap,
+        zero clipping, zero horizontal overflow, single-line clickables)
+
+Strict Direct Upload Policy (client + server magic-byte validated):
+  - Direct audio upload: .mp3 ONLY (max 25 MB)
+  - Direct image upload (covers & avatars): .jpg, .jpeg, .png, .webp, .gif
+    (max 5 MB)
+  - Everything else (WAV stems, FLAC, ZIP packs, presets, installers):
+    shared via external http:// or https:// links (Google Drive, Dropbox,
+    MEGA, SoundCloud, Bandcamp, GitHub, Gumroad, etc.)
+
+--------------------------------------------------------------------------------
+2. REPOSITORY LAYOUT
+--------------------------------------------------------------------------------
+  ephoria/
+  ├── .gitignore
+  ├── README.md
+  ├── PROGRESS.txt                    (this handoff file)
+  ├── projects/                       (MAIN APP — port 3001)
+  │   ├── package.json                (express ^5.3.0, multer ^2.5.0)
+  │   ├── package-lock.json
+  │   ├── README.md
+  │   ├── server.js                   (projects + profiles + real auth/sessions)
+  │   ├── public/
+  │   │   ├── index.html
+  │   │   ├── styles.css
+  │   │   └── app.js
+  │   └── uploads/                    (5 grayscale PNG covers + 4 real .mp3 seeds)
+  ├── storyden-config/                (SELF-HOSTED STORYDEN CONFIG — port 8000)
+  │   ├── compose.ephoria.yaml
+  │   ├── README.md
+  │   ├── ephoria-theme.css
+  │   ├── ephoria-upload-rules.js
+  │   └── setup.mjs                   (idempotent branding, categories, threads,
+  │                                    and /l/about, /l/rules, /l/projects pages)
+  └── forum-prototype/                (EARLIER STANDALONE FLARUM-LIKE PROTOTYPE
+      ├── package.json                 — port 3000)
+      ├── package-lock.json
+      ├── README.md
+      ├── server.js
+      ├── public/
+      └── uploads/
+
+NOTE: Runtime data/ directories (projects.json, profiles.json, accounts.json,
+sessions.json) are gitignored so password hashes and active session tokens are
+never committed. server.js auto-seeds all data files on first startup.
+
+--------------------------------------------------------------------------------
+3. COMPLETED FEATURES — MAIN APP (projects/, port 3001)
+--------------------------------------------------------------------------------
+[DONE] Asymmetrical Editorial Home (#/)
+  - Left: "Projects" title, thin Montserrat subtitle, New project / Browse
+    producers buttons, and live Featured release cover frame.
+  - Right: Hairline-ruled Studio Index listing producers with live project counts.
+  - Below: Ruled Archive ledger with All / Mine / Public filter tabs (Mine shows
+    a clean Sign in prompt when logged out).
+  - Footer: 2-column Direct Uploads / Local Prototype spec strip.
+
+[DONE] [untitled]-Style Project Listening Page (#/p/:id)
+  - Cover sleeve (object-fit: contain so 4:3/text sleeves never crop),
+    visibility badge (public / unlisted / private), clickable producer handle,
+    track count, total duration.
+  - Flattened top/bottom-ruled audio deck (no nested bordered card box).
+  - Interactive waveform scrubber with clickable timestamp comment pins.
+  - A/B mix version stacking (v1, v2, v3... .mp3 bounces per track; listeners
+    switch locally, owners persist activeVersionId).
+  - Transport: Prev, Play/Pause, Next, Loop, playback speed (0.75x-1.5x),
+    optional .mp3 Download toggle.
+  - Tracklist with plain numbering (1, 2, 3), text-only Up/Down reorder buttons,
+    delete button, inline Notes/Lyrics editor, timestamped feedback notes.
+  - Privacy: Public, Unlisted (secret ?key= link), Private (owner only).
+  - External links row for WAV stems / archives (no arrow icons).
+
+[DONE] Producer Profile System (#/members and #/u/:handle)
+  - Producer Directory (#/members): live debounced search (handle, display name,
+    bio, location, DAW/gear), live project/follower counts, Follow/Following.
+  - Profile Page (#/u/:handle): circular avatar (uploaded image or monogram),
+    display name, @handle, location, DAW/gear, thin Montserrat bio, external
+    links (up to 6), live stats, Pinned project spotlight band (flattened
+    hairline rules), Projects (2-col grid) / Following tabs.
+  - Edit Profile modal: avatar upload/remove (magic-byte validated image <= 5MB),
+    display name, location, bio, DAW/gear, pinned project picker, links builder.
+  - Clickable producer handles on Archive rows, Featured frame, Listening page
+    hero, and timestamped comments.
+
+[DONE] Real Account & Session System
+  - Password hashing: Node built-in crypto.scryptSync + random 16-byte salt +
+    crypto.timingSafeEqual verification (zero extra npm dependencies).
+  - Sessions: 32-byte random token, stored SHA-256 hashed in data/sessions.json,
+    delivered via HttpOnly; SameSite=Lax cookie (ephoria_session, 30-day TTL).
+  - Rate limiting: in-memory 20 attempts/min per IP on auth endpoints.
+  - API Routes:
+      GET    /api/auth/me           Current session user + profile (or null)
+      POST   /api/auth/register     Create account + profile + session cookie
+      POST   /api/auth/login        Sign in via handle OR email + password
+      POST   /api/auth/logout       Revoke session + clear cookie
+      PATCH  /api/auth/account      Update email or change password (rotates
+                                    & revokes all previous sessions)
+      DELETE /api/auth/account      Password-confirmed deletion of account,
+                                    profile, sessions, and owned projects
+  - Server-side auth enforcement:
+      ALL write routes (/api/upload, projects CRUD, tracks/versions/reorder,
+      comments CRUD, PATCH /api/profiles/:handle, POST .../follow) enforce
+      requireAuth (401) and verify ownership against req.authUser.handle (403).
+      Spoofed query/body "user" fields are completely ignored.
+  - UI Modals:
+      - Sign in / Create account modal (#auth-modal) with clean tab switcher
+      - Account menu modal (#profile-modal): View my profile, Edit profile,
+        Account settings, Sign out
+      - Account settings modal (#account-settings-modal): @handle & join date,
+        email update, password change, inline password-confirmed Delete account
+      - Signed-out topbar shows "Sign in"; signed-in shows avatar pill.
+  - Seeded Local Demo Account:
+      Handle:   you   (or email: you@ephoria.local)
+      Password: ephoria-local
+      (nina.wav, kaito, rabi, sora are reserved seeded handles.)
+
+--------------------------------------------------------------------------------
+4. OTHER COMPONENTS IN REPO
+--------------------------------------------------------------------------------
+storyden-config/ (Self-hosted Storyden on port 8000):
+  - Docker Compose using ghcr.io/southclaws/storyden:latest (cloned upstream
+    main required Go 1.27.5 / Node 26.15.1 so Docker image is used instead).
+  - Branded as text-only "ephoria" (no logo), monochrome accent, 3 categories
+    (Sample Packs, Music Demos, Software), 6 published threads, and custom
+    Library pages (/l/about, /l/rules, /l/projects, plus sample/pack pages).
+  - ephoria-upload-rules.js handles Storyden's -mp3 filename slugification so
+    inline <audio controls> players render inside threads and Library pages.
+  - Note: Storyden /theme.css had a stale cache quirk after restart even when
+    registering versioned theme asset names; check if updating Storyden version.
+
+forum-prototype/ (Earlier Flarum-inspired local prototype on port 3000):
+  - Express + JSON store, IndexPage, TagsPage, DiscussionPage with vertical
+    PostStreamScrubber, sticky/lock, likes, @mentions, notifications,
+    markdown-lite, bottom slide-up composer, text-only branding.
+
+--------------------------------------------------------------------------------
+5. VERIFICATION STATUS (ALL PASSING)
+--------------------------------------------------------------------------------
+  - Syntax checks: node --check server.js & public/app.js -> PASS
+  - Monochrome audit: 28/28 hex tokens satisfy R === G === B -> PASS
+  - Font audit: Plus Jakarta Sans, Inter, Montserrat (300), JetBrains Mono -> PASS
+  - Anti-slop audit: 0 arrows, 0 shadows, 0 blur, 0 gradients, 0 inline styles,
+    0 bare 1fr tracks, overflow-x: clip, prefers-reduced-motion wired -> PASS
+  - Auth & security API suite: 22/22 assertions passed (401 unauth guards,
+    403 spoof/ownership guards, 409 duplicate handle, 400 short pw, HttpOnly
+    cookie, zero hash/salt leaks, password rotation revokes old session,
+    logout revokes cookie, delete requires password, demo login works) -> PASS
+  - Browser visual checks (desktop 1280x800 light/dark, mobile 375x812 &
+    320x568): 0 console errors, [hidden] rule verified across topbar/auth/
+    delete forms, zero overlap/clipping on 320px and 375px -> PASS
+
+--------------------------------------------------------------------------------
+6. HOW TO RUN LOCALLY
+--------------------------------------------------------------------------------
+  Main app (projects, port 3001):
+    cd projects
+    npm install
+    npm start
+
+  Forum prototype (optional, port 3000):
+    cd forum-prototype
+    npm install
+    npm start
+
+  Storyden config (optional, port 8000):
+    docker compose -f storyden-config/compose.ephoria.yaml up -d
+    node storyden-config/setup.mjs
+
+--------------------------------------------------------------------------------
+7. SUGGESTED NEXT STEPS
+--------------------------------------------------------------------------------
+  1. Add a "Following" feed tab on the Archive (#/) showing latest public
+     projects from producers the signed-in user follows.
+  2. Add active session management inside Account settings (list active
+     sessions + "Sign out of all devices").
+  3. Add optional email verification / password reset flow if moving beyond
+     a local prototype to a hosted deployment.
+  4. Sync or cross-link accounts/profiles between projects/ and Storyden,
+     or deploy publicly (e.g., Postgres/Firestore + object storage for .mp3s).
+  5. Consider applying the latest monochrome + editorial layout tokens to
+     storyden-config/ephoria-theme.css as well.
+================================================================================
