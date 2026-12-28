@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: ephoria-projects
+    runtime: node
+    rootDir: projects
+    buildCommand: npm install
+    startCommand: npm start
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CATBOX_USERHASH
+        sync: false

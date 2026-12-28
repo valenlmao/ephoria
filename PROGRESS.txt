@@ -121,8 +121,9 @@ never committed. server.js auto-seeds all data files on first startup.
   - Left: "Projects" title, thin Montserrat subtitle, New project / Browse
     producers buttons, and live Featured release cover frame.
   - Right: Hairline-ruled Studio Index listing producers with live project counts.
-  - Below: Ruled Archive ledger with All / Mine / Public filter tabs (Mine shows
-    a clean Sign in prompt when logged out).
+  - Below: Ruled Archive ledger with All / Following / Mine / Public filter tabs
+    (Following shows latest public projects from followed producers; Mine &
+    Following show a clean Sign in prompt when logged out).
   - Footer: 2-column Direct Uploads / Local Prototype spec strip.
 
 [DONE] [untitled]-Style Project Listening Page (#/p/:id)
@@ -163,6 +164,9 @@ never committed. server.js auto-seeds all data files on first startup.
       POST   /api/auth/register     Create account + profile + session cookie
       POST   /api/auth/login        Sign in via handle OR email + password
       POST   /api/auth/logout       Revoke session + clear cookie
+      GET    /api/auth/sessions     List active sessions for current account
+      DELETE /api/auth/sessions/:id Revoke a specific active session
+      DELETE /api/auth/sessions     Sign out of all devices (?keepCurrent=true optional)
       PATCH  /api/auth/account      Update email or change password (rotates
                                     & revokes all previous sessions)
       DELETE /api/auth/account      Password-confirmed deletion of account,
@@ -239,14 +243,10 @@ forum-prototype/ (Earlier Flarum-inspired local prototype on port 3000):
 --------------------------------------------------------------------------------
 7. SUGGESTED NEXT STEPS
 --------------------------------------------------------------------------------
-  1. Add a "Following" feed tab on the Archive (#/) showing latest public
-     projects from producers the signed-in user follows.
-  2. Add active session management inside Account settings (list active
-     sessions + "Sign out of all devices").
-  3. Add optional email verification / password reset flow if moving beyond
+  1. Add optional email verification / password reset flow if moving beyond
      a local prototype to a hosted deployment.
-  4. Sync or cross-link accounts/profiles between projects/ and Storyden,
+  2. Sync or cross-link accounts/profiles between projects/ and Storyden,
      or deploy publicly (e.g., Postgres/Firestore + object storage for .mp3s).
-  5. Consider applying the latest monochrome + editorial layout tokens to
+  3. Consider applying the latest monochrome + editorial layout tokens to
      storyden-config/ephoria-theme.css as well.
 ================================================================================

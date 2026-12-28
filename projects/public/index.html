@@ -69,6 +69,7 @@
         <h2 class="ledger-title">Archive</h2>
         <div class="filter-tabs" id="gallery-tabs" role="tablist" aria-label="Project filter">
           <button type="button" class="tab-btn active" data-view="all">All <span class="tab-count" data-count="all">0</span></button>
+          <button type="button" class="tab-btn" data-view="following">Following <span class="tab-count" data-count="following">0</span></button>
           <button type="button" class="tab-btn" data-view="mine">Mine <span class="tab-count" data-count="mine">0</span></button>
           <button type="button" class="tab-btn" data-view="public">Public <span class="tab-count" data-count="public">0</span></button>
         </div>
@@ -369,6 +370,15 @@
             <button type="submit" class="btn btn-secondary btn-sm">Update password</button>
           </div>
         </form>
+
+        <div class="acct-section">
+          <div class="field-label-row">
+            <h3 class="section-title">Active sessions</h3>
+            <button type="button" class="btn btn-secondary btn-sm" id="acct-logout-all-btn">Sign out all devices</button>
+          </div>
+          <div id="acct-sessions-list" class="sessions-list" aria-live="polite"></div>
+          <p class="field-error" id="acct-sessions-error" hidden></p>
+        </div>
 
         <div class="acct-section">
           <h3 class="section-title">Delete account</h3>

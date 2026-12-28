@@ -5,6 +5,7 @@ const fs = require("fs");
 const crypto = require("crypto");
 
 const app = express();
+app.set("trust proxy", 1);
 const PORT = process.env.PORT || 3001;
 
 const ROOT = __dirname;
@@ -140,16 +141,44 @@ function clearSessionCookie(res) {
   res.setHeader("Set-Cookie", `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
 }
 
-function createSession(account, res) {
+function parseUserAgentLabel(ua) {
+  const s = String(ua || "");
+  if (!s) return "Unknown device";
+  if (/curl|httpie|node-fetch|undici|postman/i.test(s)) return "API client";
+  let browser = "Browser";
+  if (/Edg\//i.test(s)) browser = "Edge";
+  else if (/Chrome\//i.test(s) && !/Chromium/i.test(s)) browser = "Chrome";
+  else if (/Firefox\//i.test(s)) browser = "Firefox";
+  else if (/Safari\//i.test(s) && !/Chrome\//i.test(s)) browser = "Safari";
+
+  let os = "";
+  if (/iPhone|iPad/i.test(s)) os = "iOS";
+  else if (/Android/i.test(s)) os = "Android";
+  else if (/Mac OS X|Macintosh/i.test(s)) os = "macOS";
+  else if (/Windows/i.test(s)) os = "Windows";
+  else if (/Linux/i.test(s)) os = "Linux";
+
+  return os ? `${browser} on ${os}` : browser;
+}
+
+function getSessionId(sess) {
+  return sess.id || `se_${String(sess.tokenHash || "").slice(0, 12)}`;
+}
+
+function createSession(account, res, req = null) {
   const rawToken = crypto.randomBytes(32).toString("hex");
   const sdb = readSessions();
   const now = Date.now();
+  const nowIso = new Date(now).toISOString();
   sdb.sessions = sdb.sessions.filter((s) => new Date(s.expiresAt).getTime() > now);
   sdb.sessions.push({
+    id: `se_${now.toString(36)}_${crypto.randomBytes(4).toString("hex")}`,
     tokenHash: hashToken(rawToken),
     userId: account.id,
     handle: account.handle,
-    createdAt: new Date(now).toISOString(),
+    userAgent: sanitizeText(req?.headers?.["user-agent"] || "", 240),
+    createdAt: nowIso,
+    lastSeenAt: nowIso,
     expiresAt: new Date(now + SESSION_TTL_MS).toISOString(),
   });
   writeSessions(sdb);
@@ -193,6 +222,7 @@ function checkAuthRateLimit(req, res) {
 // Attach authenticated user from HttpOnly session cookie
 app.use((req, res, next) => {
   req.authUser = null;
+  req.authSessionId = null;
   const cookies = parseCookies(req.headers.cookie);
   const rawToken = cookies[SESSION_COOKIE];
   if (!rawToken) return next();
@@ -203,7 +233,18 @@ app.use((req, res, next) => {
   if (!sess) return next();
   const adb = readAccounts();
   const acc = adb.accounts.find((a) => a.id === sess.userId);
-  if (acc) req.authUser = sanitizeAccount(acc);
+  if (acc) {
+    req.authUser = sanitizeAccount(acc);
+    req.authSessionId = getSessionId(sess);
+    if (req.path.startsWith("/api/")) {
+      const lastSeenMs = sess.lastSeenAt ? new Date(sess.lastSeenAt).getTime() : 0;
+      if (now - lastSeenMs > 5 * 60 * 1000) {
+        sess.lastSeenAt = new Date(now).toISOString();
+        if (!sess.id) sess.id = req.authSessionId;
+        writeSessions(sdb);
+      }
+    }
+  }
   next();
 });
 
@@ -268,6 +309,65 @@ function isSafeUploadedFile(filename) {
   const ext = path.extname(base).toLowerCase();
   if (!IMAGE_EXTENSIONS.has(ext) && !AUDIO_EXTENSIONS.has(ext)) return false;
   return fs.existsSync(path.join(UPLOADS_DIR, base));
+}
+
+const CATBOX_API_URL = process.env.CATBOX_API_URL || "https://catbox.moe/user/api.php";
+const CATBOX_USERHASH = process.env.CATBOX_USERHASH || "";
+
+function isValidCatboxUrl(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return false;
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === "https:" && (u.hostname === "files.catbox.moe" || u.hostname.endsWith(".catbox.moe"));
+  } catch {
+    return false;
+  }
+}
+
+function resolveUploadedMedia(obj, allowedExts) {
+  if (!obj || typeof obj !== "object") return null;
+  if (typeof obj.url === "string" && isValidCatboxUrl(obj.url)) {
+    const u = new URL(obj.url.trim());
+    const fn = path.basename(u.pathname);
+    if (!fn || !allowedExts.has(path.extname(fn).toLowerCase())) return null;
+    return {
+      filename: fn,
+      originalName: sanitizeText(obj.originalName || fn, 120),
+      url: u.toString(),
+      size: Number(obj.size) || 0,
+      host: "catbox",
+    };
+  }
+  if (typeof obj.filename === "string") {
+    const fn = path.basename(obj.filename);
+    if (isSafeUploadedFile(fn) && allowedExts.has(path.extname(fn).toLowerCase())) {
+      return {
+        filename: fn,
+        originalName: sanitizeText(obj.originalName || fn, 120),
+        url: `/uploads/${fn}`,
+        size: Number(obj.size) || 0,
+      };
+    }
+  }
+  return null;
+}
+
+async function uploadToCatbox(buffer, filename, mimeType) {
+  const form = new FormData();
+  form.append("reqtype", "fileupload");
+  if (CATBOX_USERHASH) form.append("userhash", CATBOX_USERHASH);
+  form.append("fileToUpload", new Blob([buffer], { type: mimeType || "application/octet-stream" }), filename);
+
+  const resp = await fetch(CATBOX_API_URL, {
+    method: "POST",
+    body: form,
+    signal: AbortSignal.timeout(60000),
+  });
+  const text = (await resp.text()).trim();
+  if (!resp.ok || !isValidCatboxUrl(text)) {
+    throw new Error(text || `Catbox HTTP ${resp.status}`);
+  }
+  return text;
 }
 
 function matchesImageMagic(buf) {
@@ -572,7 +672,7 @@ const upload = multer({
 });
 
 app.post("/api/upload", requireAuth, (req, res) => {
-  upload.fields([{ name: "image", maxCount: 1 }, { name: "audio", maxCount: 1 }])(req, res, (err) => {
+  upload.fields([{ name: "image", maxCount: 1 }, { name: "audio", maxCount: 1 }])(req, res, async (err) => {
     if (err) {
       return res.status(400).json({
         error: err.code === "LIMIT_FILE_SIZE"
@@ -580,9 +680,12 @@ app.post("/api/upload", requireAuth, (req, res) => {
           : err.message || "Upload failed.",
       });
     }
-    const result = { image: null, audio: null };
 
     const img = req.files?.image?.[0];
+    const aud = req.files?.audio?.[0];
+    if (!img && !aud) return res.status(400).json({ error: "No file provided." });
+
+    let imgMeta = null;
     if (img) {
       const ext = path.extname(img.originalname || "").toLowerCase();
       const mime = (img.mimetype || "").toLowerCase();
@@ -594,53 +697,115 @@ app.post("/api/upload", requireAuth, (req, res) => {
       if (img.size > MAX_IMAGE_BYTES) return res.status(400).json({ error: "Image exceeds 5 MB limit." });
       if (!matchesImageMagic(img.buffer)) return res.status(400).json({ error: "Invalid image file header." });
       const safeExt = ext === ".jpeg" ? ".jpg" : ext;
-      const filename = `cov-${Date.now()}-${crypto.randomBytes(5).toString("hex")}${safeExt}`;
-      fs.writeFileSync(path.join(UPLOADS_DIR, filename), img.buffer);
-      result.image = {
-        filename,
+      imgMeta = {
+        buffer: img.buffer,
+        mime,
+        filename: `cov-${Date.now()}-${crypto.randomBytes(5).toString("hex")}${safeExt}`,
         originalName: path.basename(img.originalname).slice(0, 120),
-        url: `/uploads/${filename}`,
         size: img.size,
       };
     }
 
-    const aud = req.files?.audio?.[0];
+    let audMeta = null;
     if (aud) {
       const ext = path.extname(aud.originalname || "").toLowerCase();
       const mime = (aud.mimetype || "").toLowerCase();
       if (!AUDIO_EXTENSIONS.has(ext)) {
-        if (result.image) try { fs.unlinkSync(path.join(UPLOADS_DIR, result.image.filename)); } catch {}
         return res.status(400).json({
           error: `Direct audio uploads accept .mp3 only (got ${ext || "unknown"}). Share WAV/FLAC stems via External Links.`,
         });
       }
       if (mime && !AUDIO_MIMES.has(mime) && mime !== "application/octet-stream") {
-        if (result.image) try { fs.unlinkSync(path.join(UPLOADS_DIR, result.image.filename)); } catch {}
         return res.status(400).json({ error: `Unsupported audio MIME type (${mime}). .mp3 only.` });
       }
       if (!matchesMp3Magic(aud.buffer)) {
-        if (result.image) try { fs.unlinkSync(path.join(UPLOADS_DIR, result.image.filename)); } catch {}
         return res.status(400).json({ error: "File content is not a valid .mp3 audio file." });
       }
-      const filename = `trk-${Date.now()}-${crypto.randomBytes(5).toString("hex")}.mp3`;
-      fs.writeFileSync(path.join(UPLOADS_DIR, filename), aud.buffer);
-      result.audio = {
-        filename,
+      audMeta = {
+        buffer: aud.buffer,
+        mime: "audio/mpeg",
+        filename: `trk-${Date.now()}-${crypto.randomBytes(5).toString("hex")}.mp3`,
         originalName: path.basename(aud.originalname).slice(0, 120),
-        url: `/uploads/${filename}`,
         size: aud.size,
-        duration: null,
-        peaks: generatePeaks(filename),
       };
     }
 
-    if (!result.image && !result.audio) return res.status(400).json({ error: "No file provided." });
-    res.status(201).json(result);
+    const result = { image: null, audio: null };
+    const strictCatbox = process.env.CATBOX_STRICT === "1";
+
+    try {
+      if (imgMeta) {
+        try {
+          const catboxUrl = await uploadToCatbox(imgMeta.buffer, imgMeta.filename, imgMeta.mime);
+          const catboxFilename = path.basename(new URL(catboxUrl).pathname);
+          result.image = {
+            filename: catboxFilename,
+            originalName: imgMeta.originalName,
+            url: catboxUrl,
+            size: imgMeta.size,
+            host: "catbox",
+          };
+        } catch (catErr) {
+          if (strictCatbox) throw catErr;
+          fs.writeFileSync(path.join(UPLOADS_DIR, imgMeta.filename), imgMeta.buffer);
+          result.image = {
+            filename: imgMeta.filename,
+            originalName: imgMeta.originalName,
+            url: `/uploads/${imgMeta.filename}`,
+            size: imgMeta.size,
+            host: "local",
+          };
+        }
+      }
+      if (audMeta) {
+        try {
+          const catboxUrl = await uploadToCatbox(audMeta.buffer, audMeta.filename, audMeta.mime);
+          const catboxFilename = path.basename(new URL(catboxUrl).pathname);
+          result.audio = {
+            filename: catboxFilename,
+            originalName: audMeta.originalName,
+            url: catboxUrl,
+            size: audMeta.size,
+            duration: null,
+            peaks: generatePeaks(catboxFilename),
+            host: "catbox",
+          };
+        } catch (catErr) {
+          if (strictCatbox) throw catErr;
+          fs.writeFileSync(path.join(UPLOADS_DIR, audMeta.filename), audMeta.buffer);
+          result.audio = {
+            filename: audMeta.filename,
+            originalName: audMeta.originalName,
+            url: `/uploads/${audMeta.filename}`,
+            size: audMeta.size,
+            duration: null,
+            peaks: generatePeaks(audMeta.filename),
+            host: "local",
+          };
+        }
+      }
+      res.status(201).json(result);
+    } catch (uploadErr) {
+      res.status(502).json({ error: `Catbox upload failed: ${uploadErr.message || "upstream error"}` });
+    }
   });
 });
 
-app.get("/api/download/:filename", (req, res) => {
+app.get("/api/download/:filename", async (req, res) => {
   const safe = path.basename(req.params.filename || "");
+  if (typeof req.query.url === "string" && isValidCatboxUrl(req.query.url)) {
+    try {
+      const upstream = await fetch(req.query.url.trim(), { signal: AbortSignal.timeout(30000) });
+      if (!upstream.ok) return res.status(404).json({ error: "File not found on Catbox." });
+      const downloadName = sanitizeText(path.basename(String(req.query.name || safe || "track.mp3")), 120).replace(/"/g, "");
+      res.setHeader("Content-Type", upstream.headers.get("content-type") || "audio/mpeg");
+      res.setHeader("Content-Disposition", `attachment; filename="${downloadName}"`);
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      return res.send(buf);
+    } catch {
+      return res.status(502).json({ error: "Failed to fetch file from Catbox." });
+    }
+  }
   if (!isSafeUploadedFile(safe)) return res.status(404).json({ error: "File not found." });
   res.download(path.join(UPLOADS_DIR, safe), safe);
 });
@@ -656,10 +821,21 @@ app.get("/api/projects", (req, res) => {
   const db = readDb();
   const user = (req.authUser?.handle || "").toLowerCase();
   const view = String(req.query.view || "all");
-  let list = db.projects.slice();
+  const followedHandles = new Set();
+  if (user) {
+    const pdb = readProfiles();
+    for (const p of pdb.profiles) {
+      if (Array.isArray(p.followers) && p.followers.some((f) => String(f).toLowerCase() === user)) {
+        followedHandles.add((p.handle || "").toLowerCase());
+      }
+    }
+  }
 
+  let list = db.projects.slice();
   if (view === "mine") {
     list = list.filter((p) => user && (p.owner || "").toLowerCase() === user);
+  } else if (view === "following") {
+    list = list.filter((p) => user && p.visibility === "public" && followedHandles.has((p.owner || "").toLowerCase()));
   } else if (view === "public") {
     list = list.filter((p) => p.visibility === "public");
   } else {
@@ -671,6 +847,7 @@ app.get("/api/projects", (req, res) => {
     projects: list.map(summarize),
     counts: {
       all: db.projects.filter((p) => p.visibility === "public" || (user && (p.owner || "").toLowerCase() === user)).length,
+      following: user ? db.projects.filter((p) => p.visibility === "public" && followedHandles.has((p.owner || "").toLowerCase())).length : 0,
       mine: db.projects.filter((p) => user && (p.owner || "").toLowerCase() === user).length,
       public: db.projects.filter((p) => p.visibility === "public").length,
     },
@@ -696,11 +873,7 @@ app.post("/api/projects", requireAuth, (req, res) => {
   const visibility = VALID_VISIBILITY.has(b.visibility) ? b.visibility : "private";
   const allowDownload = b.allowDownload !== false;
 
-  let cover = null;
-  if (b.cover?.filename && isSafeUploadedFile(path.basename(b.cover.filename)) && IMAGE_EXTENSIONS.has(path.extname(b.cover.filename).toLowerCase())) {
-    const fn = path.basename(b.cover.filename);
-    cover = { filename: fn, originalName: sanitizeText(b.cover.originalName || fn, 120), url: `/uploads/${fn}`, size: Number(b.cover.size) || 0 };
-  }
+  const cover = resolveUploadedMedia(b.cover, IMAGE_EXTENSIONS);
 
   const nowIso = new Date().toISOString();
   const project = {
@@ -740,11 +913,9 @@ app.patch("/api/projects/:id", requireAuth, (req, res) => {
   if (typeof b.allowDownload === "boolean") project.allowDownload = b.allowDownload;
   if ("cover" in b) {
     if (b.cover === null) project.cover = null;
-    else if (b.cover?.filename && isSafeUploadedFile(path.basename(b.cover.filename))) {
-      const fn = path.basename(b.cover.filename);
-      if (IMAGE_EXTENSIONS.has(path.extname(fn).toLowerCase())) {
-        project.cover = { filename: fn, originalName: sanitizeText(b.cover.originalName || fn, 120), url: `/uploads/${fn}`, size: Number(b.cover.size) || 0 };
-      }
+    else {
+      const resolved = resolveUploadedMedia(b.cover, IMAGE_EXTENSIONS);
+      if (resolved) project.cover = resolved;
     }
   }
   if (Array.isArray(b.links)) {
@@ -785,14 +956,15 @@ app.post("/api/projects/:id/tracks", requireAuth, (req, res) => {
   if ((project.owner || "").toLowerCase() !== user) {
     return res.status(403).json({ error: "Only the project owner can add tracks." });
   }
-  if (!b.audio?.filename || !isSafeUploadedFile(path.basename(b.audio.filename)) || path.extname(b.audio.filename).toLowerCase() !== ".mp3") {
+  const audio = resolveUploadedMedia(b.audio, AUDIO_EXTENSIONS);
+  if (!audio) {
     return res.status(400).json({ error: "Upload a valid .mp3 file first." });
   }
-  const fn = path.basename(b.audio.filename);
+  const fn = audio.filename;
   const vId = `v_${Date.now().toString(36)}_${crypto.randomBytes(2).toString("hex")}`;
   const track = {
     id: `tr_${Date.now().toString(36)}_${crypto.randomBytes(2).toString("hex")}`,
-    title: sanitizeText(b.title || fn.replace(/\.mp3$/i, ""), 100) || "Untitled track",
+    title: sanitizeText(b.title || audio.originalName.replace(/\.mp3$/i, ""), 100) || "Untitled track",
     bpm: sanitizeText(b.bpm || "", 12),
     key: sanitizeText(b.key || "", 16),
     notes: sanitizeText(b.notes || "", 4000),
@@ -802,9 +974,9 @@ app.post("/api/projects/:id/tracks", requireAuth, (req, res) => {
         id: vId,
         label: sanitizeText(b.versionLabel || "v1 · Initial mix", 60),
         filename: fn,
-        originalName: sanitizeText(b.audio.originalName || fn, 120),
-        url: `/uploads/${fn}`,
-        size: Number(b.audio.size) || 0,
+        originalName: audio.originalName,
+        url: audio.url,
+        size: audio.size,
         duration: Number(b.audio.duration) > 0 ? Number(b.audio.duration) : null,
         peaks: Array.isArray(b.audio.peaks) && b.audio.peaks.length >= 16 ? b.audio.peaks : generatePeaks(fn),
         createdAt: new Date().toISOString(),
@@ -830,18 +1002,19 @@ app.post("/api/projects/:id/tracks/:trackId/versions", requireAuth, (req, res) =
   if ((project.owner || "").toLowerCase() !== user) {
     return res.status(403).json({ error: "Only the project owner can add versions." });
   }
-  if (!b.audio?.filename || !isSafeUploadedFile(path.basename(b.audio.filename)) || path.extname(b.audio.filename).toLowerCase() !== ".mp3") {
+  const audio = resolveUploadedMedia(b.audio, AUDIO_EXTENSIONS);
+  if (!audio) {
     return res.status(400).json({ error: "Upload a valid .mp3 file first." });
   }
-  const fn = path.basename(b.audio.filename);
+  const fn = audio.filename;
   const nextNum = (track.versions || []).length + 1;
   const v = {
     id: `v_${Date.now().toString(36)}_${crypto.randomBytes(2).toString("hex")}`,
     label: sanitizeText(b.label || `v${nextNum} · Mix update`, 60),
     filename: fn,
-    originalName: sanitizeText(b.audio.originalName || fn, 120),
-    url: `/uploads/${fn}`,
-    size: Number(b.audio.size) || 0,
+    originalName: audio.originalName,
+    url: audio.url,
+    size: audio.size,
     duration: Number(b.audio.duration) > 0 ? Number(b.audio.duration) : null,
     peaks: Array.isArray(b.audio.peaks) && b.audio.peaks.length >= 16 ? b.audio.peaks : generatePeaks(fn + nextNum),
     createdAt: new Date().toISOString(),
@@ -1195,16 +1368,9 @@ app.patch("/api/profiles/:handle", requireAuth, (req, res) => {
   if ("avatar" in b) {
     if (b.avatar === null) {
       profile.avatar = null;
-    } else if (b.avatar?.filename && isSafeUploadedFile(path.basename(b.avatar.filename))) {
-      const fn = path.basename(b.avatar.filename);
-      if (IMAGE_EXTENSIONS.has(path.extname(fn).toLowerCase())) {
-        profile.avatar = {
-          filename: fn,
-          originalName: sanitizeText(b.avatar.originalName || fn, 120),
-          url: `/uploads/${fn}`,
-          size: Number(b.avatar.size) || 0,
-        };
-      }
+    } else {
+      const resolved = resolveUploadedMedia(b.avatar, IMAGE_EXTENSIONS);
+      if (resolved) profile.avatar = resolved;
     }
   }
 
@@ -1317,7 +1483,7 @@ app.post("/api/auth/register", (req, res) => {
   writeProfiles(pdb);
 
   const db = readDb();
-  createSession(account, res);
+  createSession(account, res, req);
   res.status(201).json({
     user: sanitizeAccount(account),
     profile: buildProfileSummary(profile, pdb.profiles, db.projects, handle),
@@ -1345,7 +1511,7 @@ app.post("/api/auth/login", (req, res) => {
   const profile = ensureProfile(pdb, account.handle);
   writeProfiles(pdb);
   const db = readDb();
-  createSession(account, res);
+  createSession(account, res, req);
   res.json({
     user: sanitizeAccount(account),
     profile: buildProfileSummary(profile, pdb.profiles, db.projects, account.handle),
@@ -1355,6 +1521,59 @@ app.post("/api/auth/login", (req, res) => {
 app.post("/api/auth/logout", (req, res) => {
   revokeCurrentSession(req, res);
   res.json({ ok: true });
+});
+
+app.get("/api/auth/sessions", requireAuth, (req, res) => {
+  const sdb = readSessions();
+  const now = Date.now();
+  const active = sdb.sessions.filter(
+    (s) => s.userId === req.authUser.id && new Date(s.expiresAt).getTime() > now
+  );
+  const items = active.map((s) => {
+    const id = getSessionId(s);
+    return {
+      id,
+      device: parseUserAgentLabel(s.userAgent),
+      createdAt: s.createdAt,
+      lastSeenAt: s.lastSeenAt || s.createdAt,
+      expiresAt: s.expiresAt,
+      isCurrent: id === req.authSessionId,
+    };
+  });
+  items.sort((a, b) => {
+    if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+    return new Date(b.lastSeenAt || b.createdAt) - new Date(a.lastSeenAt || a.createdAt);
+  });
+  res.json({ sessions: items });
+});
+
+app.delete("/api/auth/sessions/:id", requireAuth, (req, res) => {
+  const targetId = String(req.params.id || "");
+  const sdb = readSessions();
+  const idx = sdb.sessions.findIndex(
+    (s) => s.userId === req.authUser.id && getSessionId(s) === targetId
+  );
+  if (idx === -1) return res.status(404).json({ error: "Session not found." });
+  const isCurrent = targetId === req.authSessionId;
+  sdb.sessions.splice(idx, 1);
+  writeSessions(sdb);
+  if (isCurrent) clearSessionCookie(res);
+  res.json({ ok: true, revokedCurrent: isCurrent });
+});
+
+app.delete("/api/auth/sessions", requireAuth, (req, res) => {
+  const keepCurrent = req.query.keepCurrent === "true" || req.body?.keepCurrent === true;
+  if (keepCurrent && req.authSessionId) {
+    const sdb = readSessions();
+    sdb.sessions = sdb.sessions.filter(
+      (s) => s.userId !== req.authUser.id || getSessionId(s) === req.authSessionId
+    );
+    writeSessions(sdb);
+    return res.json({ ok: true, keptCurrent: true });
+  }
+  revokeAllUserSessions(req.authUser.id);
+  clearSessionCookie(res);
+  res.json({ ok: true, keptCurrent: false });
 });
 
 app.patch("/api/auth/account", requireAuth, (req, res) => {
@@ -1393,7 +1612,7 @@ app.patch("/api/auth/account", requireAuth, (req, res) => {
   writeAccounts(adb);
   if (changedPassword) {
     revokeAllUserSessions(account.id);
-    createSession(account, res);
+    createSession(account, res, req);
   }
   res.json({ user: sanitizeAccount(account) });
 });

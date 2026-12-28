@@ -12,7 +12,7 @@
     theme: load("ephoria_proj_theme", "light"),
     view: "all",
     projects: [],
-    counts: { all: 0, mine: 0, public: 0 },
+    counts: { all: 0, following: 0, mine: 0, public: 0 },
     activeProject: null,
     activeShareKey: "",
     activeTrackId: null,
@@ -150,6 +150,9 @@
     acctCurPw: $("#acct-cur-pw"),
     acctNewPw: $("#acct-new-pw"),
     acctPwError: $("#acct-pw-error"),
+    acctLogoutAllBtn: $("#acct-logout-all-btn"),
+    acctSessionsList: $("#acct-sessions-list"),
+    acctSessionsError: $("#acct-sessions-error"),
     acctDelToggle: $("#acct-del-toggle"),
     acctDelForm: $("#acct-del-form"),
     acctDelPw: $("#acct-del-pw"),
@@ -441,6 +444,14 @@
         $(".empty-title", el.galleryEmpty).textContent = "Sign in to see your projects";
         $(".empty-desc", el.galleryEmpty).textContent = "Create a local account or sign in to save private, unlisted, and public demos.";
         el.emptyNewBtn.textContent = "Sign in";
+      } else if (state.view === "following" && !state.account) {
+        $(".empty-title", el.galleryEmpty).textContent = "Sign in to see your following feed";
+        $(".empty-desc", el.galleryEmpty).textContent = "Follow producers in the directory to see their latest public releases here.";
+        el.emptyNewBtn.textContent = "Sign in";
+      } else if (state.view === "following") {
+        $(".empty-title", el.galleryEmpty).textContent = "No releases from followed producers";
+        $(".empty-desc", el.galleryEmpty).textContent = "Follow producers in the directory to see their latest public releases here.";
+        el.emptyNewBtn.textContent = "Browse producers";
       } else {
         $(".empty-title", el.galleryEmpty).textContent = "No projects yet";
         $(".empty-desc", el.galleryEmpty).textContent = "Create an untitled folder to upload .mp3 demos and share one clean listening link.";
@@ -547,7 +558,7 @@
                <select class="speed-select" id="speed-select" aria-label="Playback speed">
                  ${[0.75, 1, 1.25, 1.5].map((sp) => `<option value="${sp}"${state.speed === sp ? " selected" : ""}>${sp}×</option>`).join("")}
                </select>
-               ${p.allowDownload ? `<a class="btn btn-secondary btn-sm" href="/api/download/${encodeURIComponent(ver.filename)}" download>Download .mp3</a>` : ""}
+               ${p.allowDownload ? `<a class="btn btn-secondary btn-sm" href="/api/download/${encodeURIComponent(ver.filename)}${/^https:\/\//i.test(ver.url || "") ? `?url=${encodeURIComponent(ver.url)}&name=${encodeURIComponent(ver.originalName || ver.filename)}` : ""}" download>Download .mp3</a>` : ""}
              </div>
            </div>
          </section>`
@@ -1212,6 +1223,42 @@
     el.profileModal.hidden = false;
   }
 
+  function renderActiveSessions(sessions = []) {
+    if (!sessions.length) {
+      el.acctSessionsList.innerHTML = `<p class="modal-note">No active sessions found.</p>`;
+      return;
+    }
+    el.acctSessionsList.innerHTML = sessions.map((s) => {
+      const seen = s.lastSeenAt ? new Date(s.lastSeenAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+      const exp = s.expiresAt ? new Date(s.expiresAt).toLocaleDateString() : "";
+      return `
+        <div class="session-row">
+          <div class="session-info">
+            <div class="session-title-row">
+              <span class="session-device">${esc(s.device || "Browser")}</span>
+              ${s.isCurrent ? `<span class="badge">Current</span>` : ""}
+            </div>
+            <span class="session-meta">Active ${esc(seen)} · Expires ${esc(exp)}</span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" data-revoke-session="${esc(s.id)}">${s.isCurrent ? "Sign out" : "Revoke"}</button>
+        </div>
+      `;
+    }).join("");
+  }
+
+  async function loadActiveSessions() {
+    el.acctSessionsError.hidden = true;
+    el.acctSessionsList.innerHTML = `<p class="modal-note">Loading sessions…</p>`;
+    try {
+      const data = await api("/api/auth/sessions");
+      renderActiveSessions(data.sessions || []);
+    } catch (err) {
+      el.acctSessionsList.innerHTML = "";
+      el.acctSessionsError.hidden = false;
+      el.acctSessionsError.textContent = err.message;
+    }
+  }
+
   function openAccountSettingsModal() {
     if (!requireSignedIn("Sign in to access account settings.")) return;
     const acc = state.account;
@@ -1223,10 +1270,12 @@
     el.acctDelPw.value = "";
     el.acctEmailError.hidden = true;
     el.acctPwError.hidden = true;
+    el.acctSessionsError.hidden = true;
     el.acctDelError.hidden = true;
     el.acctDelForm.hidden = true;
     el.acctDelToggle.hidden = false;
     el.acctModal.hidden = false;
+    loadActiveSessions();
   }
 
   // Members & Profile events
@@ -1304,7 +1353,8 @@
   });
   el.newProjectBtn.addEventListener("click", () => openProjectModal());
   el.emptyNewBtn.addEventListener("click", () => {
-    if (state.view === "mine" && !state.account) openAuthModal("login");
+    if ((state.view === "mine" || state.view === "following") && !state.account) openAuthModal("login");
+    else if (state.view === "following") window.location.hash = "#/members";
     else openProjectModal();
   });
   el.themeToggle.addEventListener("click", () => applyTheme(state.theme === "dark" ? "light" : "dark"));
@@ -1426,9 +1476,46 @@
       el.acctCurPw.value = "";
       el.acctNewPw.value = "";
       toast("Password updated");
+      loadActiveSessions();
     } catch (err) {
       el.acctPwError.hidden = false;
       el.acctPwError.textContent = err.message;
+    }
+  });
+
+  el.acctSessionsList.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-revoke-session]");
+    if (!btn) return;
+    const id = btn.dataset.revokeSession;
+    el.acctSessionsError.hidden = true;
+    try {
+      const res = await api(`/api/auth/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (res.revokedCurrent) {
+        setAuthSession(null, null);
+        el.acctModal.hidden = true;
+        toast("Signed out");
+        handleHash();
+      } else {
+        toast("Session revoked");
+        loadActiveSessions();
+      }
+    } catch (err) {
+      el.acctSessionsError.hidden = false;
+      el.acctSessionsError.textContent = err.message;
+    }
+  });
+
+  el.acctLogoutAllBtn.addEventListener("click", async () => {
+    el.acctSessionsError.hidden = true;
+    try {
+      await api("/api/auth/sessions", { method: "DELETE" });
+      setAuthSession(null, null);
+      el.acctModal.hidden = true;
+      toast("Signed out of all devices");
+      handleHash();
+    } catch (err) {
+      el.acctSessionsError.hidden = false;
+      el.acctSessionsError.textContent = err.message;
     }
   });
 
