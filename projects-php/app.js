@@ -21,6 +21,7 @@
     playingSrcUrl: "",
     miniClosed: false,
     pipWindow: null,
+    prevVersionByTrack: {},
     isPlaying: false,
     loop: false,
     shuffle: load("ephoria_proj_shuffle", "0") === "1",
@@ -690,6 +691,20 @@
     }
   }
 
+  function preloadTrackVersions(track) {
+    for (const v of (track?.versions || [])) {
+      if (!v?.url || audioBlobCache.has(v.url)) continue;
+      audioBlobCache.set(v.url, null);
+      fetch(v.url, { cache: "force-cache" })
+        .then((r) => (r.ok ? r.blob() : null))
+        .then((b) => {
+          if (b) audioBlobCache.set(v.url, URL.createObjectURL(b));
+          else audioBlobCache.delete(v.url);
+        })
+        .catch(() => { audioBlobCache.delete(v.url); });
+    }
+  }
+
   function loadTrackAudio(track, autoPlay = false, seekSec = null, proj = state.activeProject) {
     const v = activeVersion(track);
     if (!v) return;
@@ -698,6 +713,7 @@
       state.playingTrackId = track.id;
       state.miniClosed = false;
     }
+    preloadTrackVersions(track);
     const sameSrc = state.playingSrcUrl === v.url;
     if (!sameSrc) {
       state.playingSrcUrl = v.url;
@@ -705,10 +721,14 @@
       el.audio.src = cachedBlob || v.url;
       el.audio.playbackRate = state.speed;
       el.audio.volume = state.muted ? 0 : state.volume;
-      if (seekSec !== null) {
-        el.audio.addEventListener("loadedmetadata", () => {
-          el.audio.currentTime = Math.min(seekSec, el.audio.duration || seekSec);
-        }, { once: true });
+      if (seekSec !== null && seekSec > 0) {
+        const applySeek = () => {
+          const target = Number.isFinite(el.audio.duration) ? Math.min(seekSec, el.audio.duration) : seekSec;
+          el.audio.currentTime = Math.max(0, target);
+          if (autoPlay && el.audio.paused) el.audio.play().catch(() => {});
+        };
+        if (el.audio.readyState >= 1) applySeek();
+        else el.audio.addEventListener("loadedmetadata", applySeek, { once: true });
       }
     } else if (seekSec !== null) {
       el.audio.currentTime = Math.min(seekSec, el.audio.duration || seekSec);
@@ -724,6 +744,7 @@
     const isOwner = (p.owner || "").toLowerCase() === state.user.toLowerCase();
     const tr = activeTrack();
     const ver = activeVersion(tr);
+    if (tr && (tr.versions || []).length > 1) preloadTrackVersions(tr);
     const samePlaying = ver && state.playingSrcUrl === ver.url;
     const dur = samePlaying && Number.isFinite(el.audio.duration)
       ? el.audio.duration
@@ -748,6 +769,7 @@
              </div>
              <div class="version-bar">
                ${(tr.versions || []).map((v) => `<button type="button" class="ver-pill${v.id === ver.id ? " active" : ""}" data-action="switch-ver" data-vid="${esc(v.id)}">${esc(v.label)}</button>`).join("")}
+               ${(tr.versions || []).length > 1 ? `<button type="button" class="ver-pill" data-action="ab-toggle" title="A/B compare (V)">A/B</button>` : ""}
                ${isOwner ? `<button type="button" class="ver-pill" data-action="add-ver">+ Version</button>` : ""}
              </div>
            </div>
@@ -1268,26 +1290,38 @@
         applyVolume(state.volume || 1, !state.muted);
       }
       else if (a === "jump") { const tr = activeTrack(); if (tr) loadTrackAudio(tr, true, Number(act.dataset.sec)); }
-      else if (a === "switch-ver") {
+      else if (a === "switch-ver" || a === "ab-toggle") {
         const tr = activeTrack();
         if (!tr) return;
-        const vid = act.dataset.vid;
-        const isOwner = (p.owner || "").toLowerCase() === state.user.toLowerCase();
-        tr.activeVersionId = vid;
-        if (isOwner) {
-          try {
-            const res = await api(`/api/projects/${p.id}/tracks/${tr.id}`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ user: state.user, activeVersionId: vid }),
-            });
-            state.activeProject = res.project;
-          } catch (err) { toast(err.message); }
+        const versions = tr.versions || [];
+        let vid = a === "switch-ver" ? act.dataset.vid : "";
+        if (a === "ab-toggle") {
+          if (versions.length < 2) return;
+          const curId = activeVersion(tr)?.id;
+          const prevId = state.prevVersionByTrack[tr.id];
+          if (prevId && prevId !== curId && versions.some((v) => v.id === prevId)) {
+            vid = prevId;
+          } else {
+            const idx = versions.findIndex((v) => v.id === curId);
+            vid = versions[(idx + 1) % versions.length].id;
+          }
         }
-        const wasPlaying = !el.audio.paused;
-        const at = el.audio.currentTime || 0;
-        loadTrackAudio(activeTrack(), wasPlaying, at);
+        if (!vid || vid === tr.activeVersionId) return;
+        state.prevVersionByTrack[tr.id] = tr.activeVersionId || activeVersion(tr)?.id;
+        const sameTrackPlaying = state.playingTrackId === tr.id;
+        const wasPlaying = sameTrackPlaying && !el.audio.paused;
+        const at = sameTrackPlaying ? (el.audio.currentTime || 0) : 0;
+        tr.activeVersionId = vid;
+        loadTrackAudio(tr, wasPlaying, at);
         renderProject();
+        const isOwner = (p.owner || "").toLowerCase() === state.user.toLowerCase();
+        if (isOwner) {
+          api(`/api/projects/${p.id}/tracks/${tr.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ user: state.user, activeVersionId: vid }),
+          }).catch(() => {});
+        }
       } else if (a === "share") {
         const suffix = p.visibility === "unlisted" ? `?key=${p.shareKey}` : "";
         const url = `${window.location.origin}/p/${p.id}${suffix}`;
@@ -2485,6 +2519,9 @@
       } else {
         el.audio.pause();
       }
+    } else if (e.key.toLowerCase() === "v" && !e.ctrlKey && !e.metaKey && !e.altKey && !el.viewProject.hidden) {
+      const abBtn = $('[data-action="ab-toggle"]');
+      if (abBtn) { e.preventDefault(); abBtn.click(); }
     }
   });
 
