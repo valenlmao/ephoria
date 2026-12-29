@@ -167,6 +167,14 @@
     epAvatarInput: $("#ep-avatar-input"),
     epAvatarUpload: $("#ep-avatar-upload"),
     epAvatarRemove: $("#ep-avatar-remove"),
+    epAvatarAdjust: $("#ep-avatar-adjust"),
+    epAvatarScale: $("#ep-avatar-scale"),
+    epAvatarScaleVal: $("#ep-avatar-scale-val"),
+    epAvatarX: $("#ep-avatar-x"),
+    epAvatarXVal: $("#ep-avatar-x-val"),
+    epAvatarY: $("#ep-avatar-y"),
+    epAvatarYVal: $("#ep-avatar-y-val"),
+    epAvatarReset: $("#ep-avatar-reset"),
     epDisplay: $("#ep-display"),
     epLocation: $("#ep-location"),
     epBio: $("#ep-bio"),
@@ -212,9 +220,17 @@
     return data;
   }
 
+  function avatarImgHtml(avatar, alt) {
+    const scale = Number.isFinite(Number(avatar?.scale)) ? Math.min(2.5, Math.max(1, Number(avatar.scale))) : 1;
+    const posX = Number.isFinite(Number(avatar?.posX)) ? Math.min(100, Math.max(0, Number(avatar.posX))) : 50;
+    const posY = Number.isFinite(Number(avatar?.posY)) ? Math.min(100, Math.max(0, Number(avatar.posY))) : 50;
+    const style = `object-position:${posX}% ${posY}%;transform:scale(${scale});transform-origin:${posX}% ${posY}%`;
+    return `<img src="${esc(avatar.url)}" alt="${esc(alt)}" style="${style}" />`;
+  }
+
   function avatarInner(profile, fallback = "?") {
     if (profile?.avatar?.url) {
-      return `<img src="${esc(profile.avatar.url)}" alt="${esc(profile.displayName || profile.handle || fallback)}" />`;
+      return avatarImgHtml(profile.avatar, profile.displayName || profile.handle || fallback);
     }
     const label = String(profile?.displayName || profile?.handle || fallback).trim();
     return esc((label || "?").slice(0, 1).toUpperCase());
@@ -224,7 +240,7 @@
     if (!state.account) return;
     el.profileName.textContent = state.user;
     if (profile?.avatar?.url) {
-      el.profileAvatar.innerHTML = `<img src="${esc(profile.avatar.url)}" alt="${esc(state.user)}" />`;
+      el.profileAvatar.innerHTML = avatarImgHtml(profile.avatar, state.user);
     } else {
       el.profileAvatar.textContent = state.user.slice(0, 1).toUpperCase();
     }
@@ -442,7 +458,7 @@
       el.projectGrid.innerHTML = "";
       if (state.view === "mine" && !state.account) {
         $(".empty-title", el.galleryEmpty).textContent = "Sign in to see your projects";
-        $(".empty-desc", el.galleryEmpty).textContent = "Create a local account or sign in to save private, unlisted, and public demos.";
+        $(".empty-desc", el.galleryEmpty).textContent = "Create an account or sign in to save private, unlisted, and public demos.";
         el.emptyNewBtn.textContent = "Sign in";
       } else if (state.view === "following" && !state.account) {
         $(".empty-title", el.galleryEmpty).textContent = "Sign in to see your following feed";
@@ -1168,12 +1184,26 @@
   // Edit Profile Modal
   function updateEpAvatarPreview() {
     if (state.draftAvatar?.url) {
-      el.epAvatarPreview.innerHTML = `<img src="${esc(state.draftAvatar.url)}" alt="${esc(state.user)}" />`;
+      const scale = Number.isFinite(Number(state.draftAvatar.scale)) ? Math.min(2.5, Math.max(1, Number(state.draftAvatar.scale))) : 1;
+      const posX = Number.isFinite(Number(state.draftAvatar.posX)) ? Math.min(100, Math.max(0, Number(state.draftAvatar.posX))) : 50;
+      const posY = Number.isFinite(Number(state.draftAvatar.posY)) ? Math.min(100, Math.max(0, Number(state.draftAvatar.posY))) : 50;
+      state.draftAvatar.scale = Number(scale.toFixed(2));
+      state.draftAvatar.posX = Math.round(posX);
+      state.draftAvatar.posY = Math.round(posY);
+      el.epAvatarPreview.innerHTML = avatarImgHtml(state.draftAvatar, state.user);
       el.epAvatarRemove.hidden = false;
+      el.epAvatarAdjust.hidden = false;
+      el.epAvatarScale.value = String(state.draftAvatar.scale);
+      el.epAvatarScaleVal.textContent = `${state.draftAvatar.scale.toFixed(2)}×`;
+      el.epAvatarX.value = String(state.draftAvatar.posX);
+      el.epAvatarXVal.textContent = `${state.draftAvatar.posX}%`;
+      el.epAvatarY.value = String(state.draftAvatar.posY);
+      el.epAvatarYVal.textContent = `${state.draftAvatar.posY}%`;
     } else {
       const label = (el.epDisplay.value.trim() || state.user || "Y").slice(0, 1).toUpperCase();
       el.epAvatarPreview.textContent = label;
       el.epAvatarRemove.hidden = true;
+      el.epAvatarAdjust.hidden = true;
     }
   }
 
@@ -1562,12 +1592,30 @@
     if (!f) return;
     el.epError.hidden = true;
     try {
-      state.draftAvatar = await uploadFile(f, "image");
+      const uploaded = await uploadFile(f, "image");
+      state.draftAvatar = { ...uploaded, scale: 1, posX: 50, posY: 50 };
       updateEpAvatarPreview();
     } catch (err) {
       el.epError.hidden = false;
       el.epError.textContent = err.message;
     }
+  });
+  const syncAvatarAdjust = () => {
+    if (!state.draftAvatar) return;
+    state.draftAvatar.scale = Number(el.epAvatarScale.value) || 1;
+    state.draftAvatar.posX = Number(el.epAvatarX.value);
+    state.draftAvatar.posY = Number(el.epAvatarY.value);
+    updateEpAvatarPreview();
+  };
+  el.epAvatarScale.addEventListener("input", syncAvatarAdjust);
+  el.epAvatarX.addEventListener("input", syncAvatarAdjust);
+  el.epAvatarY.addEventListener("input", syncAvatarAdjust);
+  el.epAvatarReset.addEventListener("click", () => {
+    if (!state.draftAvatar) return;
+    state.draftAvatar.scale = 1;
+    state.draftAvatar.posX = 50;
+    state.draftAvatar.posY = 50;
+    updateEpAvatarPreview();
   });
   el.epAddLink.addEventListener("click", () => addEpLinkRow("", ""));
   el.epForm.addEventListener("submit", async (e) => {

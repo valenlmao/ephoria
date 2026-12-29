@@ -326,6 +326,16 @@ function isValidCatboxUrl(raw) {
 
 function resolveUploadedMedia(obj, allowedExts) {
   if (!obj || typeof obj !== "object") return null;
+  const clamp = (v, min, max, def) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
+  };
+  const extra = {};
+  if (obj.scale !== undefined || obj.posX !== undefined || obj.posY !== undefined) {
+    extra.scale = Number(clamp(obj.scale, 1, 2.5, 1).toFixed(2));
+    extra.posX = Math.round(clamp(obj.posX, 0, 100, 50));
+    extra.posY = Math.round(clamp(obj.posY, 0, 100, 50));
+  }
   if (typeof obj.url === "string" && isValidCatboxUrl(obj.url)) {
     const u = new URL(obj.url.trim());
     const fn = path.basename(u.pathname);
@@ -336,6 +346,7 @@ function resolveUploadedMedia(obj, allowedExts) {
       url: u.toString(),
       size: Number(obj.size) || 0,
       host: "catbox",
+      ...extra,
     };
   }
   if (typeof obj.filename === "string") {
@@ -346,6 +357,7 @@ function resolveUploadedMedia(obj, allowedExts) {
         originalName: sanitizeText(obj.originalName || fn, 120),
         url: `/uploads/${fn}`,
         size: Number(obj.size) || 0,
+        ...extra,
       };
     }
   }

@@ -684,30 +684,39 @@ function is_valid_catbox_url($raw): bool {
 
 function resolve_uploaded_media($obj, array $allowedExts): ?array {
     if (!is_array($obj)) return null;
+    $clamp = function ($v, float $min, float $max, float $def): float {
+        return is_numeric($v) ? min($max, max($min, (float)$v)) : $def;
+    };
+    $extra = [];
+    if (isset($obj['scale']) || isset($obj['posX']) || isset($obj['posY'])) {
+        $extra['scale'] = round($clamp($obj['scale'] ?? 1, 1.0, 2.5, 1.0), 2);
+        $extra['posX'] = (int)round($clamp($obj['posX'] ?? 50, 0.0, 100.0, 50.0));
+        $extra['posY'] = (int)round($clamp($obj['posY'] ?? 50, 0.0, 100.0, 50.0));
+    }
     if (isset($obj['url']) && is_string($obj['url']) && is_valid_catbox_url($obj['url'])) {
         $urlStr = trim($obj['url']);
         $pathPart = (string)parse_url($urlStr, PHP_URL_PATH);
         $fn = basename($pathPart);
         $ext = '.' . strtolower(pathinfo($fn, PATHINFO_EXTENSION));
         if ($fn === '' || !in_array($ext, $allowedExts, true)) return null;
-        return [
+        return array_merge([
             'filename' => $fn,
             'originalName' => sanitize_text($obj['originalName'] ?? $fn, 120),
             'url' => $urlStr,
             'size' => (int)($obj['size'] ?? 0),
             'host' => 'catbox',
-        ];
+        ], $extra);
     }
     if (isset($obj['filename']) && is_string($obj['filename'])) {
         $fn = basename($obj['filename']);
         $ext = '.' . strtolower(pathinfo($fn, PATHINFO_EXTENSION));
         if (is_safe_uploaded_file($fn) && in_array($ext, $allowedExts, true)) {
-            return [
+            return array_merge([
                 'filename' => $fn,
                 'originalName' => sanitize_text($obj['originalName'] ?? $fn, 120),
                 'url' => '/uploads/' . $fn,
                 'size' => (int)($obj['size'] ?? 0),
-            ];
+            ], $extra);
         }
     }
     return null;

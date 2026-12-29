@@ -1364,6 +1364,45 @@ main:not([hidden]) .reveal {
   gap: 8px;
 }
 
+.avatar-adjust-grid {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.avatar-adjust-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.avatar-adjust-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--color-ink-secondary);
+}
+
+.avatar-range {
+  width: 100%;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+@media (max-width: 480px) {
+  .avatar-adjust-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
 /* Account & Auth Modals (pure monochrome, zero nested card clutter) */
 .account-summary {
   display: flex;
@@ -1503,8 +1542,4 @@ main:not([hidden]) .reveal {
   .ledger-end { grid-column: 2; }
   .acct-inline-row { grid-template-columns: minmax(0, 1fr); }
   .project-grid { grid-template-columns: minmax(0, 1fr); }
-}
-
-@media (max-width: 400px) {
-  .nav-forum { display: none; }
 }

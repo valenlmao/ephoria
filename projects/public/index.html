@@ -24,7 +24,6 @@
 
       <div class="topbar-right">
         <a href="#/members" class="nav-link" id="nav-members-link">Producers</a>
-        <a href="http://localhost:8000" class="nav-link nav-forum" title="Back to Storyden forum">Forum</a>
         <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle dark mode" title="Toggle theme">
           <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
           <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
@@ -90,7 +89,7 @@
         <p class="spec-copy"><code>.mp3</code> audio up to 25 MB and raster cover or avatar images up to 5 MB. Link WAV stems, packs, and archives externally.</p>
       </div>
       <div class="spec-col spec-meta">
-        <h2 class="section-title">Local Prototype</h2>
+        <h2 class="section-title">Keyboard Shortcuts</h2>
         <p class="spec-mono">Shortcuts: <kbd>Space</kbd> play or pause · <kbd>Esc</kbd> close modal</p>
       </div>
     </footer>
@@ -291,7 +290,6 @@
             <label class="field-label" for="login-pw">Password</label>
             <input type="password" id="login-pw" class="input" autocomplete="current-password" required />
           </div>
-          <p class="modal-note">Local demo account: <code>you</code> / <code>ephoria-local</code></p>
           <p class="field-error" id="login-error" hidden></p>
           <div class="modal-footer">
             <button type="button" class="btn btn-secondary" id="auth-cancel-login">Cancel</button>
@@ -382,7 +380,7 @@
 
         <div class="acct-section">
           <h3 class="section-title">Delete account</h3>
-          <p class="modal-note">Permanently removes your account, profile, and owned projects on this local instance.</p>
+          <p class="modal-note">Permanently removes your account, profile, and all owned projects.</p>
           <button type="button" class="btn btn-secondary btn-sm" id="acct-del-toggle">Delete account</button>
           <form id="acct-del-form" class="links-stack" hidden>
             <div class="field">
@@ -417,6 +415,21 @@
               <button type="button" class="btn btn-secondary btn-sm" id="ep-avatar-upload">Upload image</button>
               <button type="button" class="text-btn" id="ep-avatar-remove" hidden>Remove</button>
             </div>
+          </div>
+          <div class="avatar-adjust-grid" id="ep-avatar-adjust" hidden>
+            <label class="avatar-adjust-item">
+              <span class="avatar-adjust-head"><span>Size</span><span class="mono-small" id="ep-avatar-scale-val">1.00×</span></span>
+              <input type="range" id="ep-avatar-scale" class="avatar-range" min="1" max="2.5" step="0.05" value="1" />
+            </label>
+            <label class="avatar-adjust-item">
+              <span class="avatar-adjust-head"><span>Position X</span><span class="mono-small" id="ep-avatar-x-val">50%</span></span>
+              <input type="range" id="ep-avatar-x" class="avatar-range" min="0" max="100" step="1" value="50" />
+            </label>
+            <label class="avatar-adjust-item">
+              <span class="avatar-adjust-head"><span>Position Y</span><span class="mono-small" id="ep-avatar-y-val">50%</span></span>
+              <input type="range" id="ep-avatar-y" class="avatar-range" min="0" max="100" step="1" value="50" />
+            </label>
+            <button type="button" class="text-btn" id="ep-avatar-reset">Reset</button>
           </div>
         </div>
         <div class="two-col">
