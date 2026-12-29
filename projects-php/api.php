@@ -1,10 +1,45 @@
 <?php
-declare(strict_types=1);
-
 /**
- * ephoria / projects — Zero-dependency PHP 8 Backend for Shared Web Hosting
+ * ephoria / projects — Zero-dependency PHP 7.4+ / 8.x Backend for Shared Web Hosting
  * Mirrors projects/server.js API routes, auth/sessions, profiles, and Catbox.moe + local uploads.
  */
+
+if (!function_exists('str_contains')) {
+    function str_contains(string $haystack, string $needle): bool {
+        return $needle === '' || strpos($haystack, $needle) !== false;
+    }
+}
+if (!function_exists('str_starts_with')) {
+    function str_starts_with(string $haystack, string $needle): bool {
+        return $needle === '' || strncmp($haystack, $needle, strlen($needle)) === 0;
+    }
+}
+if (!function_exists('str_ends_with')) {
+    function str_ends_with(string $haystack, string $needle): bool {
+        return $needle === '' || ($haystack !== '' && substr($haystack, -strlen($needle)) === $needle);
+    }
+}
+
+set_exception_handler(function (Throwable $e): void {
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: application/json; charset=utf-8');
+        header('X-Content-Type-Options: nosniff');
+    }
+    echo json_encode(['error' => 'Server error: ' . $e->getMessage()], JSON_UNESCAPED_SLASHES);
+    exit;
+});
+
+register_shutdown_function(function (): void {
+    $err = error_get_last();
+    if ($err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
+        if (!headers_sent()) {
+            http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+        }
+        echo json_encode(['error' => 'PHP fatal error: ' . $err['message']], JSON_UNESCAPED_SLASHES);
+    }
+});
 
 const SESSION_COOKIE = 'ephoria_session';
 const SESSION_TTL_SEC = 30 * 24 * 60 * 60;
@@ -21,8 +56,12 @@ $ROOT = __DIR__;
 $DATA_DIR = $ROOT . '/data';
 $UPLOADS_DIR = $ROOT . '/uploads';
 
-if (!is_dir($DATA_DIR)) mkdir($DATA_DIR, 0755, true);
-if (!is_dir($UPLOADS_DIR)) mkdir($UPLOADS_DIR, 0755, true);
+if (!is_dir($DATA_DIR) && !@mkdir($DATA_DIR, 0755, true)) {
+    throw new RuntimeException('Cannot create data/ directory. Set folder permissions to 0755.');
+}
+if (!is_dir($UPLOADS_DIR) && !@mkdir($UPLOADS_DIR, 0755, true)) {
+    throw new RuntimeException('Cannot create uploads/ directory. Set folder permissions to 0755.');
+}
 if (!file_exists($DATA_DIR . '/.htaccess')) {
     @file_put_contents($DATA_DIR . '/.htaccess', "Require all denied\nDeny from all\n");
 }
@@ -43,15 +82,24 @@ function read_json_body(): array {
 }
 
 function write_json_atomic(string $filePath, array $data): void {
-    $tmp = $filePath . '.' . getmypid() . '.' . bin2hex(random_bytes(3)) . '.tmp';
     $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-    file_put_contents($tmp, $json, LOCK_EX);
-    rename($tmp, $filePath);
+    if ($json === false) throw new RuntimeException('Failed to encode JSON.');
+    $tmp = $filePath . '.' . getmypid() . '.' . bin2hex(random_bytes(3)) . '.tmp';
+    $ok = @file_put_contents($tmp, $json, LOCK_EX);
+    if ($ok === false) $ok = @file_put_contents($tmp, $json);
+    if ($ok !== false && @rename($tmp, $filePath)) return;
+    @unlink($tmp);
+    if (@file_put_contents($filePath, $json) === false) {
+        throw new RuntimeException('Cannot write to data/ folder. Check permissions (0755).');
+    }
 }
 
 function sanitize_text($val, int $maxLen = 4000): string {
     if (!is_string($val)) return '';
-    return mb_substr(trim($val), 0, $maxLen, 'UTF-8');
+    $trimmed = trim($val);
+    return function_exists('mb_substr')
+        ? mb_substr($trimmed, 0, $maxLen, 'UTF-8')
+        : substr($trimmed, 0, $maxLen);
 }
 
 function sanitize_handle($raw, string $fallback = 'you'): string {
@@ -832,6 +880,10 @@ function build_profile_summary(array $profile, array $allProfiles, array $allPro
 
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 $path = (string)parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+$apiPos = strpos($path, '/api/');
+if ($apiPos !== false && $apiPos > 0) {
+    $path = substr($path, $apiPos);
+}
 
 if ($method === 'GET' && $path === '/api/health') {
     json_out(200, ['status' => 'ok', 'app' => 'ephoria-projects-php']);
