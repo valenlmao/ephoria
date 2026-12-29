@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<!-- Hallmark · macrostructure: editorial-asymmetrical-ledger · theme: monolith-paper / carbon-pressing · genre: editorial
+     pre-emit critique: P5 H5 E5 S5 R5 V5
+     slop test: pass -->
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ephoria — Projects</title>
+  <meta name="description" content="Minimal listening and project pages for music producers: .mp3 tracklists, mix versions, share links, and timestamped notes." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Montserrat:wght@200;300;400&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <a href="#/" class="brand" id="brand-link">ephoria</a>
+        <span class="brand-sep" aria-hidden="true">/</span>
+        <a href="#/" class="brand-section">projects</a>
+      </div>
+
+      <div class="topbar-right">
+        <a href="#/members" class="nav-link" id="nav-members-link">Producers</a>
+        <a href="http://localhost:8000" class="nav-link nav-forum" title="Back to Storyden forum">Forum</a>
+        <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle dark mode" title="Toggle theme">
+          <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" id="signin-btn">Sign in</button>
+        <button type="button" class="profile-btn" id="profile-btn" aria-label="Account menu" hidden>
+          <span class="profile-avatar" id="profile-avatar">Y</span>
+          <span class="profile-name" id="profile-name">you</span>
+        </button>
+        <button type="button" class="btn btn-primary" id="new-project-btn">New<span class="hide-xs"> project</span></button>
+      </div>
+    </div>
+    <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+  </header>
+
+  <audio id="global-audio" preload="metadata"></audio>
+
+  <!-- Asymmetrical Editorial Gallery View -->
+  <main class="container" id="view-gallery">
+    <section class="editorial-hero reveal">
+      <div class="hero-main">
+        <h1 class="page-title">Projects</h1>
+        <p class="page-subtitle">Minimal demo pages for works-in-progress — tracklists, mix versions, share links, and timestamped notes.</p>
+        <div class="hero-actions">
+          <button type="button" class="btn btn-primary" id="hero-new-btn">New project</button>
+          <a href="#/members" class="btn btn-secondary">Browse producers</a>
+        </div>
+        <div id="hero-feature" class="hero-feature" aria-live="polite"></div>
+      </div>
+
+      <aside class="hero-index" aria-label="Producer index">
+        <div class="index-head">
+          <h2 class="section-title">Studio Index</h2>
+          <a href="#/members" class="text-link">All producers</a>
+        </div>
+        <div id="hero-index-list" class="index-list"></div>
+      </aside>
+    </section>
+
+    <section class="ledger-section reveal">
+      <div class="ledger-head">
+        <h2 class="ledger-title">Archive</h2>
+        <div class="filter-tabs" id="gallery-tabs" role="tablist" aria-label="Project filter">
+          <button type="button" class="tab-btn active" data-view="all">All <span class="tab-count" data-count="all">0</span></button>
+          <button type="button" class="tab-btn" data-view="following">Following <span class="tab-count" data-count="following">0</span></button>
+          <button type="button" class="tab-btn" data-view="mine">Mine <span class="tab-count" data-count="mine">0</span></button>
+          <button type="button" class="tab-btn" data-view="public">Public <span class="tab-count" data-count="public">0</span></button>
+        </div>
+      </div>
+
+      <div class="project-ledger" id="project-grid" aria-live="polite"></div>
+
+      <div class="empty-state" id="gallery-empty" hidden>
+        <p class="empty-title">No projects yet</p>
+        <p class="empty-desc">Create an untitled folder to upload .mp3 demos and share one clean listening link.</p>
+        <button type="button" class="btn btn-secondary" id="empty-new-btn">Create project</button>
+      </div>
+    </section>
+
+    <footer class="spec-strip reveal">
+      <div class="spec-col">
+        <h2 class="section-title">Direct Uploads</h2>
+        <p class="spec-copy"><code>.mp3</code> audio up to 25 MB and raster cover or avatar images up to 5 MB. Link WAV stems, packs, and archives externally.</p>
+      </div>
+      <div class="spec-col spec-meta">
+        <h2 class="section-title">Local Prototype</h2>
+        <p class="spec-mono">Shortcuts: <kbd>Space</kbd> play or pause · <kbd>Esc</kbd> close modal</p>
+      </div>
+    </footer>
+  </main>
+
+  <!-- Project Listening Page -->
+  <main class="container" id="view-project" hidden>
+    <div class="back-row">
+      <a href="#/" class="text-link">All projects</a>
+    </div>
+
+    <div id="project-content"></div>
+  </main>
+
+  <!-- Producer Directory (#/members) -->
+  <main class="container" id="view-members" hidden>
+    <section class="gallery-head reveal">
+      <div class="gallery-title-wrap">
+        <h1 class="page-title">Producers</h1>
+        <p class="page-subtitle">Browse handles, DAW setups, public project pages, and follow who you listen to.</p>
+      </div>
+      <div class="members-search-wrap">
+        <input type="search" id="members-search" class="input" placeholder="Search handle, name, gear…" aria-label="Search producers" />
+      </div>
+    </section>
+
+    <section class="members-list reveal" id="members-list" aria-live="polite"></section>
+  </main>
+
+  <!-- Producer Profile Page (#/u/:handle) -->
+  <main class="container" id="view-profile" hidden>
+    <div class="back-row">
+      <a href="#/members" class="text-link">All producers</a>
+    </div>
+
+    <div id="profile-content"></div>
+  </main>
+
+  <!-- Create / Edit Project Modal -->
+  <div class="modal-backdrop" id="project-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pm-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="pm-title">New project</h2>
+        <button type="button" class="icon-btn" id="pm-close" aria-label="Close">×</button>
+      </div>
+      <form id="project-form" class="modal-form">
+        <div class="field">
+          <label class="field-label" for="pm-name">Project title</label>
+          <input type="text" id="pm-name" class="input" placeholder="untitled project" maxlength="100" required />
+        </div>
+        <div class="two-col">
+          <div class="field">
+            <label class="field-label" for="pm-artist">Artist / Producer</label>
+            <input type="text" id="pm-artist" class="input" placeholder="your handle" maxlength="60" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="pm-vis">Visibility</label>
+            <select id="pm-vis" class="input">
+              <option value="private">Private (only you)</option>
+              <option value="unlisted">Unlisted (anyone with link)</option>
+              <option value="public">Public (listed in gallery)</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="pm-desc">Notes / Subtitle <span class="optional">(optional)</span></label>
+          <textarea id="pm-desc" class="textarea" rows="3" placeholder="What are you working on? Mix notes, collaborators, release plan…" maxlength="2000"></textarea>
+        </div>
+        <div class="field">
+          <label class="field-label">Cover image <span class="optional">(JPG/PNG/WebP/GIF, max 5 MB)</span></label>
+          <div class="dropzone" id="pm-cover-zone">
+            <input type="file" id="pm-cover-input" accept=".jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp,image/gif" hidden />
+            <div id="pm-cover-empty" class="dz-empty">Drop cover art or click to browse</div>
+            <div id="pm-cover-filled" class="dz-filled" hidden>
+              <img id="pm-cover-preview" alt="Cover preview" class="dz-cover-img" />
+              <div class="dz-row">
+                <span id="pm-cover-name" class="mono-small"></span>
+                <button type="button" class="text-btn" id="pm-cover-remove">Remove</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <label class="check-row">
+          <input type="checkbox" id="pm-dl" checked />
+          <span>Allow listeners to download <code>.mp3</code> tracks</span>
+        </label>
+        <div class="field" id="pm-links-field">
+          <div class="field-label-row">
+            <span class="field-label">External links <span class="optional">(WAV stems, Drive, Dropbox…)</span></span>
+            <button type="button" class="text-btn" id="pm-add-link">+ Add link</button>
+          </div>
+          <div id="pm-links-list" class="links-stack"></div>
+        </div>
+        <p class="field-error" id="pm-error" hidden></p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="pm-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="pm-submit">Create project</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Track / Add Version Modal (.mp3 strictly) -->
+  <div class="modal-backdrop" id="track-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tm-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="tm-title">Add .mp3 track</h2>
+        <button type="button" class="icon-btn" id="tm-close" aria-label="Close">×</button>
+      </div>
+      <form id="track-form" class="modal-form">
+        <div class="field">
+          <label class="field-label">Audio file <span class="optional">(.mp3 only · max 25 MB)</span></label>
+          <div class="dropzone" id="tm-audio-zone">
+            <input type="file" id="tm-audio-input" accept=".mp3,audio/mpeg" hidden />
+            <div id="tm-audio-empty" class="dz-empty">Drop .mp3 file or click to browse</div>
+            <div id="tm-audio-filled" class="dz-filled" hidden>
+              <div class="dz-row">
+                <span id="tm-audio-name" class="mono-small"></span>
+                <button type="button" class="text-btn" id="tm-audio-remove">Remove</button>
+              </div>
+              <audio id="tm-audio-preview" controls preload="metadata" class="dz-audio"></audio>
+            </div>
+          </div>
+        </div>
+        <div id="tm-meta-fields">
+          <div class="field">
+            <label class="field-label" for="tm-name">Track title</label>
+            <input type="text" id="tm-name" class="input" placeholder="e.g. Late Transit (Rough)" maxlength="100" />
+          </div>
+          <div class="two-col">
+            <div class="field">
+              <label class="field-label" for="tm-bpm">BPM</label>
+              <input type="text" id="tm-bpm" class="input" placeholder="92" maxlength="12" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="tm-key">Key</label>
+              <input type="text" id="tm-key" class="input" placeholder="F min" maxlength="16" />
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="tm-ver-label">Version label</label>
+          <input type="text" id="tm-ver-label" class="input" placeholder="v1 · Initial bounce" maxlength="60" />
+        </div>
+        <p class="field-error" id="tm-error" hidden></p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="tm-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="tm-submit">Save track</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Account menu modal (signed-in) -->
+  <div class="modal-backdrop" id="profile-modal" hidden>
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="prof-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="prof-title">Account</h2>
+        <button type="button" class="icon-btn" id="prof-close" aria-label="Close">×</button>
+      </div>
+      <div class="modal-form">
+        <div class="account-summary">
+          <div class="avatar-lg" id="menu-avatar">Y</div>
+          <div class="member-info">
+            <strong class="member-display" id="menu-handle">@you</strong>
+            <span class="member-handle" id="menu-email"></span>
+          </div>
+        </div>
+        <div class="account-menu-list">
+          <button type="button" class="btn btn-secondary account-menu-btn" id="prof-view-btn">View my profile</button>
+          <button type="button" class="btn btn-secondary account-menu-btn" id="prof-edit-btn">Edit profile</button>
+          <button type="button" class="btn btn-secondary account-menu-btn" id="prof-settings-btn">Account settings</button>
+          <button type="button" class="btn btn-secondary account-menu-btn" id="prof-logout-btn">Sign out</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sign in / Create account modal -->
+  <div class="modal-backdrop" id="auth-modal" hidden>
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="auth-title">Sign in</h2>
+        <button type="button" class="icon-btn" id="auth-close" aria-label="Close">×</button>
+      </div>
+      <div class="modal-form">
+        <div class="filter-tabs auth-tabs" role="tablist" aria-label="Account mode">
+          <button type="button" class="tab-btn active" id="auth-tab-login" data-auth-mode="login">Sign in</button>
+          <button type="button" class="tab-btn" id="auth-tab-register" data-auth-mode="register">Create account</button>
+        </div>
+
+        <form id="login-form" class="links-stack">
+          <div class="field">
+            <label class="field-label" for="login-id">Handle or email</label>
+            <input type="text" id="login-id" class="input" autocomplete="username" placeholder="you or you@ephoria.local" required />
+          </div>
+          <div class="field">
+            <label class="field-label" for="login-pw">Password</label>
+            <input type="password" id="login-pw" class="input" autocomplete="current-password" required />
+          </div>
+          <p class="modal-note">Local demo account: <code>you</code> / <code>ephoria-local</code></p>
+          <p class="field-error" id="login-error" hidden></p>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="auth-cancel-login">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="login-submit">Sign in</button>
+          </div>
+        </form>
+
+        <form id="register-form" class="links-stack" hidden>
+          <div class="field">
+            <label class="field-label" for="reg-handle">Handle</label>
+            <input type="text" id="reg-handle" class="input" autocomplete="username" placeholder="studio.wav" minlength="3" maxlength="24" required />
+          </div>
+          <div class="field">
+            <label class="field-label" for="reg-email">Email</label>
+            <input type="email" id="reg-email" class="input" autocomplete="email" placeholder="you@example.com" required />
+          </div>
+          <div class="field">
+            <label class="field-label" for="reg-display">Display name <span class="optional">(optional)</span></label>
+            <input type="text" id="reg-display" class="input" maxlength="60" placeholder="Your producer name" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="reg-pw">Password <span class="optional">(min 8 chars)</span></label>
+            <input type="password" id="reg-pw" class="input" autocomplete="new-password" minlength="8" required />
+          </div>
+          <div class="field">
+            <label class="field-label" for="reg-pw2">Confirm password</label>
+            <input type="password" id="reg-pw2" class="input" autocomplete="new-password" minlength="8" required />
+          </div>
+          <p class="field-error" id="reg-error" hidden></p>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="auth-cancel-reg">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="reg-submit">Create account</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Account settings modal -->
+  <div class="modal-backdrop" id="account-settings-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="acct-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="acct-title">Account settings</h2>
+        <button type="button" class="icon-btn" id="acct-close" aria-label="Close">×</button>
+      </div>
+      <div class="modal-form">
+        <div class="acct-meta-bar">
+          <span class="member-stats" id="acct-handle-meta"></span>
+          <span class="member-stats" id="acct-joined-meta"></span>
+        </div>
+
+        <form id="acct-email-form" class="acct-section">
+          <h3 class="section-title">Email address</h3>
+          <div class="acct-inline-row">
+            <input type="email" id="acct-email" class="input" autocomplete="email" required />
+            <button type="submit" class="btn btn-secondary btn-sm">Save email</button>
+          </div>
+          <p class="field-error" id="acct-email-error" hidden></p>
+        </form>
+
+        <form id="acct-pw-form" class="acct-section">
+          <h3 class="section-title">Change password</h3>
+          <div class="two-col">
+            <div class="field">
+              <label class="field-label" for="acct-cur-pw">Current password</label>
+              <input type="password" id="acct-cur-pw" class="input" autocomplete="current-password" required />
+            </div>
+            <div class="field">
+              <label class="field-label" for="acct-new-pw">New password <span class="optional">(min 8 chars)</span></label>
+              <input type="password" id="acct-new-pw" class="input" autocomplete="new-password" minlength="8" required />
+            </div>
+          </div>
+          <p class="field-error" id="acct-pw-error" hidden></p>
+          <div class="dz-row">
+            <span></span>
+            <button type="submit" class="btn btn-secondary btn-sm">Update password</button>
+          </div>
+        </form>
+
+        <div class="acct-section">
+          <div class="field-label-row">
+            <h3 class="section-title">Active sessions</h3>
+            <button type="button" class="btn btn-secondary btn-sm" id="acct-logout-all-btn">Sign out all devices</button>
+          </div>
+          <div id="acct-sessions-list" class="sessions-list" aria-live="polite"></div>
+          <p class="field-error" id="acct-sessions-error" hidden></p>
+        </div>
+
+        <div class="acct-section">
+          <h3 class="section-title">Delete account</h3>
+          <p class="modal-note">Permanently removes your account, profile, and owned projects on this local instance.</p>
+          <button type="button" class="btn btn-secondary btn-sm" id="acct-del-toggle">Delete account</button>
+          <form id="acct-del-form" class="links-stack" hidden>
+            <div class="field">
+              <label class="field-label" for="acct-del-pw">Confirm with your password</label>
+              <input type="password" id="acct-del-pw" class="input" autocomplete="current-password" required />
+            </div>
+            <p class="field-error" id="acct-del-error" hidden></p>
+            <div class="avatar-edit-actions">
+              <button type="submit" class="btn btn-primary btn-sm">Confirm delete</button>
+              <button type="button" class="text-btn" id="acct-del-cancel">Cancel</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Producer Profile Modal -->
+  <div class="modal-backdrop" id="edit-profile-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ep-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="ep-title">Edit profile</h2>
+        <button type="button" class="icon-btn" id="ep-close" aria-label="Close">×</button>
+      </div>
+      <form id="edit-profile-form" class="modal-form">
+        <div class="field">
+          <span class="field-label">Avatar <span class="optional">(JPG/PNG/WebP/GIF, max 5 MB)</span></span>
+          <div class="avatar-edit-row">
+            <div class="avatar-lg" id="ep-avatar-preview">Y</div>
+            <input type="file" id="ep-avatar-input" accept=".jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp,image/gif" hidden />
+            <div class="avatar-edit-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="ep-avatar-upload">Upload image</button>
+              <button type="button" class="text-btn" id="ep-avatar-remove" hidden>Remove</button>
+            </div>
+          </div>
+        </div>
+        <div class="two-col">
+          <div class="field">
+            <label class="field-label" for="ep-display">Display name</label>
+            <input type="text" id="ep-display" class="input" placeholder="Your producer name" maxlength="60" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="ep-location">Location <span class="optional">(optional)</span></label>
+            <input type="text" id="ep-location" class="input" placeholder="Jakarta, Tokyo…" maxlength="60" />
+          </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="ep-bio">Bio <span class="optional">(optional)</span></label>
+          <textarea id="ep-bio" class="textarea" rows="3" placeholder="What do you make? Sounds, genres, collaboration notes…" maxlength="500"></textarea>
+        </div>
+        <div class="two-col">
+          <div class="field">
+            <label class="field-label" for="ep-gear">DAW / Gear <span class="optional">(optional)</span></label>
+            <input type="text" id="ep-gear" class="input" placeholder="Ableton Live 12 · SP-404MKII" maxlength="120" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="ep-featured">Pinned project</label>
+            <select id="ep-featured" class="input">
+              <option value="">None</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <div class="field-label-row">
+            <span class="field-label">External links <span class="optional">(max 6 · SoundCloud, Bandcamp, Drive…)</span></span>
+            <button type="button" class="text-btn" id="ep-add-link">+ Add link</button>
+          </div>
+          <div id="ep-links-list" class="links-stack"></div>
+        </div>
+        <p class="field-error" id="ep-error" hidden></p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="ep-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="ep-submit">Save profile</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-region" id="toast-region" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

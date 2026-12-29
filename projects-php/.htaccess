@@ -1,0 +1,22 @@
+Options -Indexes
+RewriteEngine On
+
+# Block direct HTTP access to JSON data files
+RewriteRule ^data/ - [F,L]
+
+# Route all /api/* requests to api.php
+RewriteRule ^api(/.*)?$ api.php [QSA,L]
+
+# Serve existing static files (index.html, styles.css, app.js, uploads/*)
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# SPA fallback
+RewriteRule ^ index.html [L]
+
+# Increase upload limits when allowed on Apache/LiteSpeed shared hosting
+<IfModule mod_php.c>
+  php_value upload_max_filesize 26M
+  php_value post_max_size 32M
+</IfModule>
