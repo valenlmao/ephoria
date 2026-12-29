@@ -20,6 +20,7 @@
     playingTrackId: null,
     playingSrcUrl: "",
     miniClosed: false,
+    pipWindow: null,
     isPlaying: false,
     loop: false,
     shuffle: load("ephoria_proj_shuffle", "0") === "1",
@@ -233,6 +234,7 @@
     miniTime: $("#mini-time"),
     miniMute: $("#mini-mute"),
     miniVol: $("#mini-vol"),
+    miniPip: $("#mini-pip"),
     miniClose: $("#mini-close"),
     toastRegion: $("#toast-region"),
   };
@@ -395,6 +397,9 @@
   function applyTheme(t) {
     state.theme = t === "dark" ? "dark" : "light";
     document.documentElement.setAttribute("data-theme", state.theme);
+    if (state.pipWindow && !state.pipWindow.closed) {
+      state.pipWindow.document.documentElement.setAttribute("data-theme", state.theme);
+    }
     save("ephoria_proj_theme", state.theme);
   }
 
@@ -620,6 +625,8 @@
     const deckVol = $("#deck-vol");
     if (deckVol) deckVol.value = String(state.muted ? 0 : state.volume);
     if (el.miniVol) el.miniVol.value = String(state.muted ? 0 : state.volume);
+    const pipVol = state.pipWindow && !state.pipWindow.closed ? state.pipWindow.document.getElementById("pip-vol") : null;
+    if (pipVol) pipVol.value = String(state.muted ? 0 : state.volume);
   }
 
   function nextTrackCandidate(proj = state.playingProject || state.activeProject, currentId = state.playingTrackId || state.activeTrackId) {
@@ -908,15 +915,219 @@
     });
   }
 
+  function syncPipWindow() {
+    const win = state.pipWindow;
+    if (!win || win.closed) {
+      state.pipWindow = null;
+      el.miniPip?.classList.remove("active");
+      return;
+    }
+    const doc = win.document;
+    const pp = state.playingProject;
+    const pt = pp ? (pp.tracks || []).find((t) => t.id === state.playingTrackId) || pp.tracks?.[0] : null;
+    const pv = activeVersion(pt);
+    const titleEl = doc.getElementById("pip-title");
+    const subEl = doc.getElementById("pip-sub");
+    const coverEl = doc.getElementById("pip-cover");
+    const playEl = doc.getElementById("pip-play");
+    const shufEl = doc.getElementById("pip-shuffle");
+    const barEl = doc.getElementById("pip-progress-bar");
+    const timeEl = doc.getElementById("pip-time");
+    const volEl = doc.getElementById("pip-vol");
+    if (!titleEl) return;
+    if (!pp || !pt || !pv) {
+      titleEl.textContent = "Nothing playing";
+      if (subEl) subEl.textContent = "ephoria";
+      if (coverEl) coverEl.textContent = "♪";
+      if (barEl) barEl.style.width = "0%";
+      if (timeEl) timeEl.textContent = "0:00 / 0:00";
+      return;
+    }
+    titleEl.textContent = pt.title || "Untitled";
+    if (subEl) subEl.textContent = `${pp.title} · ${pp.artist || pp.owner}`;
+    if (coverEl) {
+      if (pp.cover?.url) coverEl.innerHTML = `<img src="${esc(pp.cover.url)}" alt="${esc(pp.title)}" />`;
+      else coverEl.textContent = (pp.title || "♪").slice(0, 1).toUpperCase();
+    }
+    if (shufEl) shufEl.classList.toggle("active", state.shuffle);
+    if (playEl) {
+      playEl.innerHTML = state.isPlaying
+        ? `<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>`
+        : `<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
+    }
+    const cur = el.audio.currentTime || 0;
+    const dur = Number.isFinite(el.audio.duration) ? el.audio.duration : pv?.duration || 0;
+    const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
+    if (barEl) barEl.style.width = `${pct.toFixed(2)}%`;
+    if (timeEl) timeEl.textContent = `${fmtTime(cur)} / ${fmtTime(dur)}`;
+    if (volEl) volEl.value = String(state.muted ? 0 : state.volume);
+  }
+
+  async function openPipMiniPlayer() {
+    if (!("documentPictureInPicture" in window)) {
+      toast("Floating mini player is not supported in this browser.");
+      return;
+    }
+    if (state.pipWindow && !state.pipWindow.closed) {
+      state.pipWindow.close();
+      state.pipWindow = null;
+      el.miniPip?.classList.remove("active");
+      return;
+    }
+    try {
+      const pipWin = await window.documentPictureInPicture.requestWindow({ width: 380, height: 158 });
+      state.pipWindow = pipWin;
+      el.miniPip?.classList.add("active");
+      const doc = pipWin.document;
+      doc.title = "ephoria · Now Playing";
+      doc.documentElement.setAttribute("data-theme", state.theme);
+      doc.head.innerHTML = `
+        <style>
+          :root {
+            --bg: #F9F9F9; --surface: #FFFFFF; --subtle: #EFEFEF; --border: #E0E0E0;
+            --ink: #111111; --muted: #6B6B6B; --accent: #111111; --accent-ink: #FFFFFF;
+            --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+          }
+          [data-theme="dark"] {
+            --bg: #0D0D0D; --surface: #161616; --subtle: #222222; --border: #2D2D2D;
+            --ink: #F5F5F5; --muted: #949494; --accent: #F5F5F5; --accent-ink: #0D0D0D;
+          }
+          * { box-sizing: border-box; }
+          body {
+            margin: 0; background: var(--surface); color: var(--ink); font-family: var(--font-sans);
+            display: flex; flex-direction: column; height: 100vh; overflow: hidden; user-select: none;
+          }
+          .prog { height: 4px; width: 100%; background: var(--subtle); cursor: pointer; flex-shrink: 0; }
+          .prog-bar { height: 100%; width: 0%; background: var(--ink); transition: width 0.08s linear; }
+          .wrap {
+            flex: 1; padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+          }
+          .top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+          .cover {
+            width: 44px; height: 44px; border-radius: 4px; background: var(--subtle); border: 1px solid var(--border);
+            display: flex; align-items: center; justify-content: center; font-family: var(--font-mono);
+            font-size: 0.85rem; flex-shrink: 0; overflow: hidden;
+          }
+          .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+          .meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+          .title { font-size: 0.9rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+          .sub { font-size: 0.75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+          .time { font-family: var(--font-mono); font-size: 0.72rem; color: var(--muted); flex-shrink: 0; }
+          .bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+          .controls { display: flex; align-items: center; gap: 4px; }
+          .icon-btn {
+            width: 30px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: var(--muted);
+            display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+          }
+          .icon-btn:hover { background: var(--subtle); color: var(--ink); }
+          .icon-btn.active { color: var(--ink); background: var(--subtle); }
+          .play-btn {
+            width: 34px; height: 34px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-ink);
+            display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+          }
+          .vol { display: flex; align-items: center; gap: 6px; }
+          .vol input[type="range"] {
+            -webkit-appearance: none; appearance: none; width: 78px; height: 4px; border-radius: 999px;
+            background: var(--border); outline: none; cursor: pointer;
+          }
+          .vol input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none; width: 12px; height: 12px; border-radius: 50%;
+            background: var(--ink); border: 2px solid var(--surface);
+          }
+          .vol input[type="range"]::-moz-range-thumb {
+            width: 12px; height: 12px; border-radius: 50%; background: var(--ink); border: 2px solid var(--surface);
+          }
+        </style>
+      `;
+      doc.body.innerHTML = `
+        <div class="prog" id="pip-progress-wrap"><div class="prog-bar" id="pip-progress-bar"></div></div>
+        <div class="wrap">
+          <div class="top">
+            <div class="cover" id="pip-cover">♪</div>
+            <div class="meta">
+              <div class="title" id="pip-title">—</div>
+              <div class="sub" id="pip-sub">—</div>
+            </div>
+            <div class="time" id="pip-time">0:00 / 0:00</div>
+          </div>
+          <div class="bottom">
+            <div class="controls">
+              <button type="button" class="icon-btn" id="pip-shuffle" title="Shuffle">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+              </button>
+              <button type="button" class="icon-btn" id="pip-prev" title="Previous">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+              </button>
+              <button type="button" class="play-btn" id="pip-play" title="Play or pause">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+              </button>
+              <button type="button" class="icon-btn" id="pip-next" title="Next">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+              </button>
+            </div>
+            <div class="vol">
+              <button type="button" class="icon-btn" id="pip-mute" title="Mute">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+              </button>
+              <input type="range" id="pip-vol" min="0" max="1" step="0.02" value="1" aria-label="Volume" />
+            </div>
+          </div>
+        </div>
+      `;
+      doc.getElementById("pip-play")?.addEventListener("click", () => {
+        if (!state.playingProject) return;
+        if (el.audio.paused) el.audio.play().catch(() => {});
+        else el.audio.pause();
+      });
+      doc.getElementById("pip-prev")?.addEventListener("click", () => stepTrack(-1, true));
+      doc.getElementById("pip-next")?.addEventListener("click", () => stepTrack(1, true));
+      doc.getElementById("pip-shuffle")?.addEventListener("click", () => {
+        state.shuffle = !state.shuffle;
+        save("ephoria_proj_shuffle", state.shuffle ? "1" : "0");
+        preloadNextTrack();
+        syncMiniPlayer();
+        if (state.activeProject && state.playingProject && state.activeProject.id === state.playingProject.id) renderProject();
+      });
+      doc.getElementById("pip-mute")?.addEventListener("click", () => applyVolume(state.volume || 1, !state.muted));
+      doc.getElementById("pip-vol")?.addEventListener("input", (e) => {
+        const val = Number(e.target.value);
+        applyVolume(val, val === 0);
+      });
+      doc.getElementById("pip-progress-wrap")?.addEventListener("click", (e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const d = Number.isFinite(el.audio.duration) ? el.audio.duration : 0;
+        if (d > 0) {
+          el.audio.currentTime = ratio * d;
+          syncPlayerUI();
+        }
+      });
+      pipWin.addEventListener("pagehide", () => {
+        state.pipWindow = null;
+        el.miniPip?.classList.remove("active");
+      });
+      syncPipWindow();
+    } catch {
+      toast("Could not open floating mini player.");
+    }
+  }
+
   function syncMiniPlayer() {
     if (!el.miniPlayer) return;
     const pp = state.playingProject;
     const pt = pp ? (pp.tracks || []).find((t) => t.id === state.playingTrackId) || pp.tracks?.[0] : null;
     const pv = activeVersion(pt);
+    const isDesktop = window.innerWidth > 640;
     const viewingSame = state.activeProject && pp && state.activeProject.id === pp.id && !el.viewProject.hidden;
-    const show = Boolean(pp && pt && pv && !state.miniClosed && !viewingSame);
+    const show = Boolean(pp && pt && pv && !state.miniClosed && (isDesktop || !viewingSame));
     el.miniPlayer.hidden = !show;
     document.body.classList.toggle("has-mini-player", show);
+    if (el.miniPip) {
+      el.miniPip.hidden = !("documentPictureInPicture" in window);
+      el.miniPip.classList.toggle("active", Boolean(state.pipWindow && !state.pipWindow.closed));
+    }
+    syncPipWindow();
     if (!show) return;
 
     el.miniTrackLink.href = `#/p/${encodeURIComponent(pp.id)}`;
@@ -2153,12 +2364,15 @@
       syncPlayerUI();
     }
   });
+  el.miniPip?.addEventListener("click", () => { openPipMiniPlayer(); });
   el.miniClose?.addEventListener("click", () => {
     el.audio.pause();
     state.miniClosed = true;
     state.isPlaying = false;
+    if (state.pipWindow && !state.pipWindow.closed) state.pipWindow.close();
     syncPlayerUI();
   });
+  window.addEventListener("resize", syncMiniPlayer);
 
   setInterval(() => {
     if (state.account) refreshBadges();
