@@ -12,8 +12,8 @@ RewriteCond %{REQUEST_FILENAME} -f [OR]
 RewriteCond %{REQUEST_FILENAME} -d
 RewriteRule ^ - [L]
 
-# SPA fallback
-RewriteRule ^ index.html [L]
+# SPA fallback with dynamic OpenGraph embeds
+RewriteRule ^ embed.php [QSA,L]
 
 # Increase upload limits when allowed on Apache/LiteSpeed shared hosting
 <IfModule mod_php.c>

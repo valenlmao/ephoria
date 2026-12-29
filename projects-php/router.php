@@ -13,5 +13,5 @@ $file = __DIR__ . $path;
 if ($path !== '/' && is_file($file)) {
     return false;
 }
-readfile(__DIR__ . '/index.html');
+require __DIR__ . '/embed.php';
 return true;

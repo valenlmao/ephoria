@@ -433,8 +433,11 @@
   }
 
   function handleHash() {
-    const h = window.location.hash || "#/";
-    const projMatch = h.match(/^#\/p\/([a-zA-Z0-9_-]+)(?:\?key=([a-zA-Z0-9_-]+))?/);
+    const rawHash = window.location.hash || "";
+    const h = rawHash && rawHash !== "#"
+      ? rawHash
+      : `#${window.location.pathname}${window.location.search}`;
+    const projMatch = h.match(/^#\/p\/([a-zA-Z0-9_-]+)(?:[?&]key=([a-zA-Z0-9_-]+))?/);
     const profMatch = h.match(/^#\/u\/([^/?#]+)/);
     const dmMatch = h.match(/^#\/dm(?:\/([^/?#]+))?/);
     if (projMatch) {
@@ -1263,7 +1266,7 @@
         renderProject();
       } else if (a === "share") {
         const suffix = p.visibility === "unlisted" ? `?key=${p.shareKey}` : "";
-        const url = `${window.location.origin}${window.location.pathname}#/p/${p.id}${suffix}`;
+        const url = `${window.location.origin}/p/${p.id}${suffix}`;
         if (await copyText(url)) toast("Share link copied");
         else window.prompt("Copy this link:", url);
       } else if (a === "edit-proj") openProjectModal(p);
