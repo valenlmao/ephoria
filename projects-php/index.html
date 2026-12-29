@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Montserrat:wght@200;300;400&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261229b" />
+  <link rel="stylesheet" href="/styles.css?v=20261229c" />
 </head>
 <body>
   <header class="topbar">
@@ -447,7 +447,7 @@
       </div>
       <form id="edit-profile-form" class="modal-form">
         <div class="field">
-          <span class="field-label">Avatar <span class="optional">(JPG/PNG/WebP/GIF, max 5 MB)</span></span>
+          <span class="field-label">Avatar <span class="optional">(JPG/PNG/WebP/GIF, max 5 MB · drag or drop image)</span></span>
           <div class="avatar-edit-row">
             <div class="avatar-lg" id="ep-avatar-preview">Y</div>
             <input type="file" id="ep-avatar-input" accept=".jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp,image/gif" hidden />
@@ -456,20 +456,25 @@
               <button type="button" class="text-btn" id="ep-avatar-remove" hidden>Remove</button>
             </div>
           </div>
-          <div class="avatar-adjust-grid" id="ep-avatar-adjust" hidden>
-            <label class="avatar-adjust-item">
-              <span class="avatar-adjust-head"><span>Size</span><span class="mono-small" id="ep-avatar-scale-val">1.00×</span></span>
-              <input type="range" id="ep-avatar-scale" class="avatar-range" min="1" max="2.5" step="0.05" value="1" />
-            </label>
-            <label class="avatar-adjust-item">
-              <span class="avatar-adjust-head"><span>Position X</span><span class="mono-small" id="ep-avatar-x-val">50%</span></span>
-              <input type="range" id="ep-avatar-x" class="avatar-range" min="0" max="100" step="1" value="50" />
-            </label>
-            <label class="avatar-adjust-item">
-              <span class="avatar-adjust-head"><span>Position Y</span><span class="mono-small" id="ep-avatar-y-val">50%</span></span>
-              <input type="range" id="ep-avatar-y" class="avatar-range" min="0" max="100" step="1" value="50" />
-            </label>
-            <button type="button" class="text-btn" id="ep-avatar-reset">Reset</button>
+          <div class="avatar-editor" id="ep-avatar-adjust" hidden>
+            <div class="avatar-stage" id="ep-avatar-stage" title="Drag to reposition · Scroll to zoom">
+              <div class="avatar-stage-img" id="ep-avatar-stage-img"></div>
+              <div class="avatar-crop-ring" aria-hidden="true">
+                <div class="avatar-crop-grid"></div>
+              </div>
+            </div>
+            <div class="avatar-editor-controls">
+              <div class="avatar-zoom-row">
+                <button type="button" class="icon-btn avatar-zoom-btn" id="ep-avatar-zoom-out" aria-label="Zoom out">−</button>
+                <input type="range" id="ep-avatar-scale" class="avatar-range" min="1" max="2.5" step="0.02" value="1" aria-label="Zoom" />
+                <button type="button" class="icon-btn avatar-zoom-btn" id="ep-avatar-zoom-in" aria-label="Zoom in">+</button>
+                <span class="mono-small" id="ep-avatar-scale-val">1.00×</span>
+              </div>
+              <div class="avatar-editor-foot">
+                <span class="avatar-hint">Drag image to frame · Scroll to zoom</span>
+                <button type="button" class="text-btn" id="ep-avatar-reset">Center &amp; reset</button>
+              </div>
+            </div>
           </div>
         </div>
         <div class="two-col">
@@ -591,6 +596,6 @@
 
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261229e"></script>
+  <script src="/app.js?v=20261229f"></script>
 </body>
 </html>

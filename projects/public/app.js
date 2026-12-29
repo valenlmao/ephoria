@@ -199,12 +199,12 @@
     epAvatarUpload: $("#ep-avatar-upload"),
     epAvatarRemove: $("#ep-avatar-remove"),
     epAvatarAdjust: $("#ep-avatar-adjust"),
+    epAvatarStage: $("#ep-avatar-stage"),
+    epAvatarStageImg: $("#ep-avatar-stage-img"),
+    epAvatarZoomOut: $("#ep-avatar-zoom-out"),
+    epAvatarZoomIn: $("#ep-avatar-zoom-in"),
     epAvatarScale: $("#ep-avatar-scale"),
     epAvatarScaleVal: $("#ep-avatar-scale-val"),
-    epAvatarX: $("#ep-avatar-x"),
-    epAvatarXVal: $("#ep-avatar-x-val"),
-    epAvatarY: $("#ep-avatar-y"),
-    epAvatarYVal: $("#ep-avatar-y-val"),
     epAvatarReset: $("#ep-avatar-reset"),
     epDisplay: $("#ep-display"),
     epLocation: $("#ep-location"),
@@ -1669,18 +1669,17 @@
       state.draftAvatar.scale = Number(scale.toFixed(2));
       state.draftAvatar.posX = Math.round(posX);
       state.draftAvatar.posY = Math.round(posY);
-      el.epAvatarPreview.innerHTML = avatarImgHtml(state.draftAvatar, state.user);
+      const html = avatarImgHtml(state.draftAvatar, state.user);
+      el.epAvatarPreview.innerHTML = html;
+      if (el.epAvatarStageImg) el.epAvatarStageImg.innerHTML = html;
       el.epAvatarRemove.hidden = false;
       el.epAvatarAdjust.hidden = false;
       el.epAvatarScale.value = String(state.draftAvatar.scale);
       el.epAvatarScaleVal.textContent = `${state.draftAvatar.scale.toFixed(2)}×`;
-      el.epAvatarX.value = String(state.draftAvatar.posX);
-      el.epAvatarXVal.textContent = `${state.draftAvatar.posX}%`;
-      el.epAvatarY.value = String(state.draftAvatar.posY);
-      el.epAvatarYVal.textContent = `${state.draftAvatar.posY}%`;
     } else {
       const label = (el.epDisplay.value.trim() || state.user || "Y").slice(0, 1).toUpperCase();
       el.epAvatarPreview.textContent = label;
+      if (el.epAvatarStageImg) el.epAvatarStageImg.innerHTML = "";
       el.epAvatarRemove.hidden = true;
       el.epAvatarAdjust.hidden = true;
     }
@@ -2071,9 +2070,7 @@
   el.epDisplay.addEventListener("input", () => { if (!state.draftAvatar) updateEpAvatarPreview(); });
   el.epAvatarUpload.addEventListener("click", () => el.epAvatarInput.click());
   el.epAvatarRemove.addEventListener("click", () => { state.draftAvatar = null; updateEpAvatarPreview(); });
-  el.epAvatarInput.addEventListener("change", async () => {
-    const f = el.epAvatarInput.files?.[0];
-    el.epAvatarInput.value = "";
+  async function handleAvatarFile(f) {
     if (!f) return;
     el.epError.hidden = true;
     try {
@@ -2084,23 +2081,85 @@
       el.epError.hidden = false;
       el.epError.textContent = err.message;
     }
+  }
+
+  el.epAvatarInput.addEventListener("change", () => {
+    const f = el.epAvatarInput.files?.[0];
+    el.epAvatarInput.value = "";
+    handleAvatarFile(f);
   });
-  const syncAvatarAdjust = () => {
+
+  const setAvatarZoom = (nextScale) => {
     if (!state.draftAvatar) return;
-    state.draftAvatar.scale = Number(el.epAvatarScale.value) || 1;
-    state.draftAvatar.posX = Number(el.epAvatarX.value);
-    state.draftAvatar.posY = Number(el.epAvatarY.value);
+    state.draftAvatar.scale = Math.min(2.5, Math.max(1, Number(nextScale) || 1));
     updateEpAvatarPreview();
   };
-  el.epAvatarScale.addEventListener("input", syncAvatarAdjust);
-  el.epAvatarX.addEventListener("input", syncAvatarAdjust);
-  el.epAvatarY.addEventListener("input", syncAvatarAdjust);
+  el.epAvatarScale.addEventListener("input", () => setAvatarZoom(el.epAvatarScale.value));
+  el.epAvatarZoomOut?.addEventListener("click", () => setAvatarZoom((state.draftAvatar?.scale || 1) - 0.15));
+  el.epAvatarZoomIn?.addEventListener("click", () => setAvatarZoom((state.draftAvatar?.scale || 1) + 0.15));
   el.epAvatarReset.addEventListener("click", () => {
     if (!state.draftAvatar) return;
     state.draftAvatar.scale = 1;
     state.draftAvatar.posX = 50;
     state.draftAvatar.posY = 50;
     updateEpAvatarPreview();
+  });
+
+  // Drag-to-reposition & wheel-to-zoom on avatar crop stage
+  if (el.epAvatarStage) {
+    let dragState = null;
+    el.epAvatarStage.addEventListener("pointerdown", (e) => {
+      if (!state.draftAvatar || e.button !== 0) return;
+      el.epAvatarStage.setPointerCapture(e.pointerId);
+      el.epAvatarStage.classList.add("is-dragging");
+      dragState = {
+        id: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: Number(state.draftAvatar.posX ?? 50),
+        origY: Number(state.draftAvatar.posY ?? 50),
+      };
+    });
+    el.epAvatarStage.addEventListener("pointermove", (e) => {
+      if (!dragState || e.pointerId !== dragState.id || !state.draftAvatar) return;
+      const rect = el.epAvatarStage.getBoundingClientRect();
+      const sens = 100 / Math.max(120, rect.width);
+      const dx = (e.clientX - dragState.startX) * sens;
+      const dy = (e.clientY - dragState.startY) * sens;
+      state.draftAvatar.posX = Math.min(100, Math.max(0, Math.round(dragState.origX - dx)));
+      state.draftAvatar.posY = Math.min(100, Math.max(0, Math.round(dragState.origY - dy)));
+      updateEpAvatarPreview();
+    });
+    const endDrag = (e) => {
+      if (!dragState || e.pointerId !== dragState.id) return;
+      dragState = null;
+      el.epAvatarStage.classList.remove("is-dragging");
+    };
+    el.epAvatarStage.addEventListener("pointerup", endDrag);
+    el.epAvatarStage.addEventListener("pointercancel", endDrag);
+    el.epAvatarStage.addEventListener("wheel", (e) => {
+      if (!state.draftAvatar) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.08 : -0.08;
+      setAvatarZoom((state.draftAvatar.scale || 1) + delta);
+    }, { passive: false });
+  }
+
+  [el.epAvatarStage, el.epAvatarPreview].forEach((zone) => {
+    if (!zone) return;
+    zone.addEventListener("dragover", (e) => {
+      if (e.dataTransfer?.types?.includes("Files")) {
+        e.preventDefault();
+        zone.classList.add("is-drop-over");
+      }
+    });
+    zone.addEventListener("dragleave", () => zone.classList.remove("is-drop-over"));
+    zone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      zone.classList.remove("is-drop-over");
+      const f = e.dataTransfer?.files?.[0];
+      if (f && f.type.startsWith("image/")) handleAvatarFile(f);
+    });
   });
   el.epAddLink.addEventListener("click", () => addEpLinkRow("", ""));
   el.epForm.addEventListener("submit", async (e) => {
