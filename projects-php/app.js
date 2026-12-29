@@ -209,31 +209,46 @@
     el.toastRegion.appendChild(n);
     setTimeout(() => n.remove(), 3000);
   }
-  async function copyText(text) {
-    if (navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(text);
-        return true;
-      } catch {}
-    }
+  function execCommandCopy(text) {
     try {
       const ta = document.createElement("textarea");
       ta.value = text;
       ta.setAttribute("readonly", "");
-      ta.style.position = "fixed";
-      ta.style.top = "0";
-      ta.style.left = "0";
-      ta.style.opacity = "0";
+      ta.style.cssText = "position:fixed;top:0;left:-9999px;font-size:16px;";
       document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      ta.setSelectionRange(0, text.length);
+      if (/ipad|iphone|ipod/i.test(navigator.userAgent)) {
+        const range = document.createRange();
+        range.selectNodeContents(ta);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        ta.setSelectionRange(0, text.length);
+      } else {
+        ta.focus();
+        ta.select();
+      }
       const ok = document.execCommand("copy");
       ta.remove();
       return Boolean(ok);
     } catch {
       return false;
     }
+  }
+  async function copyText(text) {
+    if (window.isSecureContext && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {}
+    }
+    if (execCommandCopy(text)) return true;
+    if (navigator.share) {
+      try {
+        await navigator.share({ url: text });
+        return true;
+      } catch {}
+    }
+    return false;
   }
   async function api(url, opts = {}) {
     const res = await fetch(url, { credentials: "same-origin", ...opts });
