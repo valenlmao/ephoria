@@ -1825,3 +1825,143 @@ main:not([hidden]) .reveal {
     max-height: 320px;
   }
 }
+
+/* Volume, Shuffle & Persistent Mini Player */
+.icon-btn.active {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  border-color: var(--color-accent);
+}
+
+.vol-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vol-range {
+  width: 74px;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+#ep-gear-preset + #ep-gear {
+  margin-top: 6px;
+}
+
+.mini-player {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 45;
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-ink);
+}
+
+.mini-progress-wrap {
+  height: 3px;
+  width: 100%;
+  background: var(--color-surface-subtle);
+  cursor: pointer;
+}
+
+.mini-progress-bar {
+  height: 100%;
+  width: 0%;
+  background: var(--color-ink);
+}
+
+.mini-player-inner {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 8px 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 14px;
+}
+
+.mini-track-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-decoration: none;
+  color: var(--color-ink);
+}
+
+.mini-cover {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 3px;
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  overflow: hidden;
+}
+
+.mini-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mini-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mini-title {
+  font-size: 0.85rem;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mini-sub {
+  font-size: 0.74rem;
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mini-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mini-play {
+  width: 32px;
+  height: 32px;
+}
+
+.mini-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+body.has-mini-player {
+  padding-bottom: 64px;
+}
+
+@media (max-width: 640px) {
+  .mini-player-inner {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .mini-time {
+    display: none;
+  }
+}

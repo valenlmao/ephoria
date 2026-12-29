@@ -45,6 +45,7 @@
   </header>
 
   <audio id="global-audio" preload="metadata"></audio>
+  <audio id="preload-audio" preload="auto" hidden></audio>
 
   <!-- Asymmetrical Editorial Gallery View -->
   <main class="container" id="view-gallery">
@@ -479,8 +480,24 @@
         </div>
         <div class="two-col">
           <div class="field">
-            <label class="field-label" for="ep-gear">DAW / Gear <span class="optional">(optional)</span></label>
-            <input type="text" id="ep-gear" class="input" placeholder="Ableton Live 12 · SP-404MKII" maxlength="120" />
+            <label class="field-label" for="ep-gear-preset">DAW / Gear <span class="optional">(optional)</span></label>
+            <select id="ep-gear-preset" class="input" aria-label="Select DAW">
+              <option value="">Select DAW preset…</option>
+              <option value="Ableton Live">Ableton Live</option>
+              <option value="FL Studio">FL Studio</option>
+              <option value="Logic Pro">Logic Pro</option>
+              <option value="Cubase">Cubase</option>
+              <option value="Studio One">Studio One</option>
+              <option value="REAPER">REAPER</option>
+              <option value="Pro Tools">Pro Tools</option>
+              <option value="Bitwig Studio">Bitwig Studio</option>
+              <option value="Reason">Reason</option>
+              <option value="GarageBand">GarageBand</option>
+              <option value="BandLab">BandLab</option>
+              <option value="Hardware / Modular">Hardware / Modular</option>
+              <option value="custom">Other (custom)…</option>
+            </select>
+            <input type="text" id="ep-gear" class="input" placeholder="Or type custom DAW / gear…" maxlength="120" />
           </div>
           <div class="field">
             <label class="field-label" for="ep-featured">Pinned project</label>
@@ -520,6 +537,46 @@
       </div>
     </div>
   </div>
+
+  <!-- Persistent Mini Player -->
+  <aside class="mini-player" id="mini-player" aria-label="Now playing" hidden>
+    <div class="mini-progress-wrap" id="mini-progress-wrap">
+      <div class="mini-progress-bar" id="mini-progress-bar"></div>
+    </div>
+    <div class="mini-player-inner">
+      <a href="#/" class="mini-track-link" id="mini-track-link">
+        <div class="mini-cover" id="mini-cover">♪</div>
+        <div class="mini-meta">
+          <strong class="mini-title" id="mini-title">—</strong>
+          <span class="mini-sub" id="mini-sub">—</span>
+        </div>
+      </a>
+      <div class="mini-controls">
+        <button type="button" class="icon-btn" id="mini-shuffle" aria-label="Toggle shuffle" title="Shuffle">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="mini-prev" aria-label="Previous track">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+        </button>
+        <button type="button" class="play-circle mini-play" id="mini-play" aria-label="Play or pause">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="mini-next" aria-label="Next track">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+        </button>
+      </div>
+      <div class="mini-right">
+        <span class="time-readout mini-time" id="mini-time">0:00 / 0:00</span>
+        <div class="vol-wrap hide-xs">
+          <button type="button" class="icon-btn" id="mini-mute" aria-label="Mute or unmute" title="Volume">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+          </button>
+          <input type="range" id="mini-vol" class="vol-range" min="0" max="1" step="0.02" value="1" aria-label="Volume" />
+        </div>
+        <button type="button" class="icon-btn" id="mini-close" aria-label="Close mini player" title="Stop and close">×</button>
+      </div>
+    </div>
+  </aside>
 
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
 

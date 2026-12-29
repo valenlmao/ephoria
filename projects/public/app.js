@@ -16,8 +16,15 @@
     activeProject: null,
     activeShareKey: "",
     activeTrackId: null,
+    playingProject: null,
+    playingTrackId: null,
+    playingSrcUrl: "",
+    miniClosed: false,
     isPlaying: false,
     loop: false,
+    shuffle: load("ephoria_proj_shuffle", "0") === "1",
+    volume: (() => { const v = Number(load("ephoria_proj_vol", "1")); return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1; })(),
+    muted: false,
     speed: 1,
     // Project modal
     editingProjectId: null,
@@ -52,6 +59,7 @@
 
   const el = {
     audio: $("#global-audio"),
+    preloadAudio: $("#preload-audio"),
     navMembersLink: $("#nav-members-link"),
     navDmLink: $("#nav-dm-link"),
     dmBadge: $("#dm-badge"),
@@ -200,6 +208,7 @@
     epDisplay: $("#ep-display"),
     epLocation: $("#ep-location"),
     epBio: $("#ep-bio"),
+    epGearPreset: $("#ep-gear-preset"),
     epGear: $("#ep-gear"),
     epFeatured: $("#ep-featured"),
     epAddLink: $("#ep-add-link"),
@@ -210,6 +219,21 @@
     notifClose: $("#notif-close"),
     notifMarkAll: $("#notif-mark-all"),
     notifList: $("#notif-list"),
+    miniPlayer: $("#mini-player"),
+    miniProgressWrap: $("#mini-progress-wrap"),
+    miniProgressBar: $("#mini-progress-bar"),
+    miniTrackLink: $("#mini-track-link"),
+    miniCover: $("#mini-cover"),
+    miniTitle: $("#mini-title"),
+    miniSub: $("#mini-sub"),
+    miniShuffle: $("#mini-shuffle"),
+    miniPrev: $("#mini-prev"),
+    miniPlay: $("#mini-play"),
+    miniNext: $("#mini-next"),
+    miniTime: $("#mini-time"),
+    miniMute: $("#mini-mute"),
+    miniVol: $("#mini-vol"),
+    miniClose: $("#mini-close"),
     toastRegion: $("#toast-region"),
   };
 
@@ -400,6 +424,7 @@
       clearInterval(state.dmTimer);
       state.dmTimer = null;
     }
+    if (typeof syncMiniPlayer === "function") syncMiniPlayer();
   }
 
   function handleHash() {
@@ -585,13 +610,67 @@
     }
   }
 
-  function loadTrackAudio(track, autoPlay = false, seekSec = null) {
+  const audioBlobCache = new Map();
+
+  function applyVolume(vol, muted = state.muted) {
+    state.volume = Math.min(1, Math.max(0, Number(vol) || 0));
+    state.muted = Boolean(muted);
+    el.audio.volume = state.muted ? 0 : state.volume;
+    save("ephoria_proj_vol", String(state.volume));
+    const deckVol = $("#deck-vol");
+    if (deckVol) deckVol.value = String(state.muted ? 0 : state.volume);
+    if (el.miniVol) el.miniVol.value = String(state.muted ? 0 : state.volume);
+  }
+
+  function nextTrackCandidate(proj = state.playingProject || state.activeProject, currentId = state.playingTrackId || state.activeTrackId) {
+    const tracks = proj?.tracks || [];
+    if (tracks.length <= 1) return null;
+    const idx = tracks.findIndex((t) => t.id === currentId);
+    if (state.shuffle) {
+      const others = tracks.filter((t) => t.id !== currentId);
+      return others[Math.floor(Math.random() * others.length)] || tracks[0];
+    }
+    if (idx >= 0 && idx + 1 < tracks.length) return tracks[idx + 1];
+    if (state.loop) return tracks[0];
+    return null;
+  }
+
+  function preloadNextTrack() {
+    const nextTr = nextTrackCandidate();
+    const nextVer = activeVersion(nextTr);
+    if (!nextVer?.url) return;
+    if (el.preloadAudio && el.preloadAudio.getAttribute("data-src") !== nextVer.url) {
+      el.preloadAudio.setAttribute("data-src", nextVer.url);
+      el.preloadAudio.src = nextVer.url;
+      el.preloadAudio.load();
+    }
+    if (!audioBlobCache.has(nextVer.url)) {
+      audioBlobCache.set(nextVer.url, null); // mark in-flight
+      fetch(nextVer.url, { cache: "force-cache" })
+        .then((r) => (r.ok ? r.blob() : null))
+        .then((b) => {
+          if (b) audioBlobCache.set(nextVer.url, URL.createObjectURL(b));
+          else audioBlobCache.delete(nextVer.url);
+        })
+        .catch(() => { audioBlobCache.delete(nextVer.url); });
+    }
+  }
+
+  function loadTrackAudio(track, autoPlay = false, seekSec = null, proj = state.activeProject) {
     const v = activeVersion(track);
     if (!v) return;
-    const sameSrc = el.audio.getAttribute("src") === v.url;
+    if (proj) {
+      state.playingProject = proj;
+      state.playingTrackId = track.id;
+      state.miniClosed = false;
+    }
+    const sameSrc = state.playingSrcUrl === v.url;
     if (!sameSrc) {
-      el.audio.src = v.url;
+      state.playingSrcUrl = v.url;
+      const cachedBlob = audioBlobCache.get(v.url);
+      el.audio.src = cachedBlob || v.url;
       el.audio.playbackRate = state.speed;
+      el.audio.volume = state.muted ? 0 : state.volume;
       if (seekSec !== null) {
         el.audio.addEventListener("loadedmetadata", () => {
           el.audio.currentTime = Math.min(seekSec, el.audio.duration || seekSec);
@@ -601,6 +680,7 @@
       el.audio.currentTime = Math.min(seekSec, el.audio.duration || seekSec);
     }
     if (autoPlay) el.audio.play().catch(() => {});
+    preloadNextTrack();
     syncPlayerUI();
   }
 
@@ -610,10 +690,11 @@
     const isOwner = (p.owner || "").toLowerCase() === state.user.toLowerCase();
     const tr = activeTrack();
     const ver = activeVersion(tr);
-    const dur = ver && Number.isFinite(el.audio.duration) && el.audio.getAttribute("src") === ver.url
+    const samePlaying = ver && state.playingSrcUrl === ver.url;
+    const dur = samePlaying && Number.isFinite(el.audio.duration)
       ? el.audio.duration
       : ver?.duration || 0;
-    const cur = ver && el.audio.getAttribute("src") === ver.url ? el.audio.currentTime || 0 : 0;
+    const cur = samePlaying ? el.audio.currentTime || 0 : 0;
     const pct = dur > 0 ? cur / dur : 0;
 
     const peaks = ver?.peaks || Array.from({ length: 64 }, (_, i) => 0.35 + 0.5 * Math.abs(Math.sin(i * 0.4)));
@@ -650,16 +731,23 @@
                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
                </button>
                <button type="button" class="play-circle" id="deck-play" data-action="toggle-play" aria-label="Play or pause">
-                 ${state.isPlaying ? `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}
+                 ${state.isPlaying && samePlaying ? `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}
                </button>
                <button type="button" class="icon-btn" data-action="next-track" aria-label="Next track">
                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
                </button>
+               <button type="button" class="btn btn-secondary btn-sm${state.shuffle ? " active" : ""}" data-action="toggle-shuffle">Shuffle</button>
                <button type="button" class="btn btn-secondary btn-sm${state.loop ? " active" : ""}" data-action="toggle-loop">Loop</button>
                <span class="time-readout" id="deck-time">${fmtTime(cur)} / ${fmtTime(dur)}</span>
              </div>
 
              <div class="transport-right">
+               <div class="vol-wrap">
+                 <button type="button" class="icon-btn" id="deck-mute" data-action="toggle-mute" aria-label="Mute or unmute" title="Volume">
+                   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                 </button>
+                 <input type="range" id="deck-vol" class="vol-range" min="0" max="1" step="0.02" value="${state.muted ? 0 : state.volume}" aria-label="Volume" />
+               </div>
                <select class="speed-select" id="speed-select" aria-label="Playback speed">
                  ${[0.75, 1, 1.25, 1.5].map((sp) => `<option value="${sp}"${state.speed === sp ? " selected" : ""}>${sp}×</option>`).join("")}
                </select>
@@ -674,7 +762,7 @@
         const av = activeVersion(t);
         const isActive = tr && t.id === tr.id;
         return `<div class="track-row${isActive ? " active" : ""}" data-tid="${esc(t.id)}">
-          <div class="track-num">${isActive && state.isPlaying ? "❚❚" : idx + 1}</div>
+          <div class="track-num">${isActive && state.isPlaying && samePlaying ? "❚❚" : idx + 1}</div>
           <div class="track-info">
             <span class="track-name">${esc(t.title)}</span>
             <span class="track-sub">${[t.bpm ? `${t.bpm} BPM` : "", t.key || "", (t.versions || []).length > 1 ? `${t.versions.length} versions` : "", (t.comments || []).length ? `${t.comments.length} note${t.comments.length === 1 ? "" : "s"}` : ""].filter(Boolean).map(esc).join(" · ") || "—"}</span>
@@ -775,6 +863,10 @@
       state.speed = Number(e.target.value) || 1;
       el.audio.playbackRate = state.speed;
     });
+    $("#deck-vol")?.addEventListener("input", (e) => {
+      const val = Number(e.target.value);
+      applyVolume(val, val === 0);
+    });
     $("#main-wave")?.addEventListener("click", (e) => {
       const rect = e.currentTarget.getBoundingClientRect();
       const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -816,10 +908,41 @@
     });
   }
 
+  function syncMiniPlayer() {
+    if (!el.miniPlayer) return;
+    const pp = state.playingProject;
+    const pt = pp ? (pp.tracks || []).find((t) => t.id === state.playingTrackId) || pp.tracks?.[0] : null;
+    const pv = activeVersion(pt);
+    const viewingSame = state.activeProject && pp && state.activeProject.id === pp.id && !el.viewProject.hidden;
+    const show = Boolean(pp && pt && pv && !state.miniClosed && !viewingSame);
+    el.miniPlayer.hidden = !show;
+    document.body.classList.toggle("has-mini-player", show);
+    if (!show) return;
+
+    el.miniTrackLink.href = `#/p/${encodeURIComponent(pp.id)}`;
+    el.miniTitle.textContent = pt.title || "Untitled";
+    el.miniSub.textContent = `${pp.title} · ${pp.artist || pp.owner}`;
+    if (pp.cover?.url) {
+      el.miniCover.innerHTML = `<img src="${esc(pp.cover.url)}" alt="${esc(pp.title)}" />`;
+    } else {
+      el.miniCover.textContent = (pp.title || "♪").slice(0, 1).toUpperCase();
+    }
+    el.miniShuffle?.classList.toggle("active", state.shuffle);
+    el.miniPlay.innerHTML = state.isPlaying
+      ? `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>`
+      : `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
+    const cur = el.audio.currentTime || 0;
+    const dur = Number.isFinite(el.audio.duration) ? el.audio.duration : pv?.duration || 0;
+    const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
+    el.miniProgressBar.style.width = `${pct.toFixed(2)}%`;
+    if (el.miniTime) el.miniTime.textContent = `${fmtTime(cur)} / ${fmtTime(dur)}`;
+    if (el.miniVol) el.miniVol.value = String(state.muted ? 0 : state.volume);
+  }
+
   function syncPlayerUI() {
     const tr = activeTrack();
     const ver = activeVersion(tr);
-    const same = ver && el.audio.getAttribute("src") === ver.url;
+    const same = ver && state.playingSrcUrl === ver.url;
     const cur = same ? el.audio.currentTime || 0 : 0;
     const dur = same && Number.isFinite(el.audio.duration) ? el.audio.duration : ver?.duration || 0;
     const pct = dur > 0 ? cur / dur : 0;
@@ -830,12 +953,13 @@
     bars.forEach((b, i) => b.classList.toggle("played", i / bars.length <= pct));
     const playBtn = $("#deck-play");
     if (playBtn) {
-      playBtn.innerHTML = state.isPlaying
+      playBtn.innerHTML = state.isPlaying && same
         ? `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>`
         : `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
     }
     const pinBtn = $("#pin-comment-ts");
     if (pinBtn && state.pinnedTs === null) pinBtn.textContent = `Pin ${fmtTime(cur)}`;
+    syncMiniPlayer();
   }
 
   el.audio.addEventListener("play", () => { state.isPlaying = true; syncPlayerUI(); });
@@ -848,18 +972,30 @@
   });
 
   function stepTrack(dir, autoPlay = true) {
-    const tracks = state.activeProject?.tracks || [];
+    const proj = state.playingProject || state.activeProject;
+    const tracks = proj?.tracks || [];
     if (!tracks.length) return;
-    const idx = tracks.findIndex((t) => t.id === state.activeTrackId);
-    const next = idx + dir;
-    if (next < 0 || next >= tracks.length) {
-      if (dir === 1 && !state.loop) { state.isPlaying = false; syncPlayerUI(); return; }
+    const curId = state.playingTrackId || state.activeTrackId;
+    const idx = tracks.findIndex((t) => t.id === curId);
+    let chosen = null;
+    if (state.shuffle && tracks.length > 1) {
+      const others = tracks.filter((t) => t.id !== curId);
+      chosen = others[Math.floor(Math.random() * others.length)] || tracks[0];
+    } else {
+      const next = idx + dir;
+      if (next < 0 || next >= tracks.length) {
+        if (dir === 1 && !state.loop) { state.isPlaying = false; syncPlayerUI(); return; }
+      }
+      chosen = tracks[(next + tracks.length) % tracks.length];
     }
-    const wrapped = tracks[(next + tracks.length) % tracks.length];
-    state.activeTrackId = wrapped.id;
-    state.pinnedTs = null;
-    loadTrackAudio(wrapped, autoPlay, 0);
-    renderProject();
+    state.playingProject = proj;
+    state.playingTrackId = chosen.id;
+    if (state.activeProject && state.activeProject.id === proj.id) {
+      state.activeTrackId = chosen.id;
+      state.pinnedTs = null;
+    }
+    loadTrackAudio(chosen, autoPlay, 0, proj);
+    if (state.activeProject && state.activeProject.id === proj.id) renderProject();
   }
 
   // Project content click delegation
@@ -878,12 +1014,21 @@
         const tr = activeTrack();
         if (!tr) return;
         const ver = activeVersion(tr);
-        if (el.audio.getAttribute("src") !== ver.url) loadTrackAudio(tr, true);
+        if (state.playingSrcUrl !== ver.url) loadTrackAudio(tr, true);
         else if (el.audio.paused) el.audio.play().catch(() => {});
         else el.audio.pause();
       } else if (a === "prev-track") stepTrack(-1, true);
       else if (a === "next-track") stepTrack(1, true);
       else if (a === "toggle-loop") { state.loop = !state.loop; renderProject(); }
+      else if (a === "toggle-shuffle") {
+        state.shuffle = !state.shuffle;
+        save("ephoria_proj_shuffle", state.shuffle ? "1" : "0");
+        preloadNextTrack();
+        renderProject();
+        syncMiniPlayer();
+      } else if (a === "toggle-mute") {
+        applyVolume(state.volume || 1, !state.muted);
+      }
       else if (a === "jump") { const tr = activeTrack(); if (tr) loadTrackAudio(tr, true, Number(act.dataset.sec)); }
       else if (a === "switch-ver") {
         const tr = activeTrack();
@@ -1325,6 +1470,12 @@
       el.epLocation.value = p.location || "";
       el.epBio.value = p.bio || "";
       el.epGear.value = p.gear || "";
+      if (el.epGearPreset) {
+        const opts = [...el.epGearPreset.options].map((o) => o.value);
+        if (!p.gear) el.epGearPreset.value = "";
+        else if (opts.includes(p.gear)) el.epGearPreset.value = p.gear;
+        else el.epGearPreset.value = "custom";
+      }
       state.draftAvatar = p.avatar ? { ...p.avatar } : null;
       updateEpAvatarPreview();
 
@@ -1964,6 +2115,51 @@
     }
   });
 
+  el.epGearPreset?.addEventListener("change", () => {
+    const v = el.epGearPreset.value;
+    if (v === "custom") {
+      el.epGear.focus();
+    } else if (v) {
+      el.epGear.value = v;
+    }
+  });
+
+  // Mini Player controls
+  el.miniPlay?.addEventListener("click", () => {
+    if (!state.playingProject) return;
+    if (el.audio.paused) el.audio.play().catch(() => {});
+    else el.audio.pause();
+  });
+  el.miniPrev?.addEventListener("click", () => stepTrack(-1, true));
+  el.miniNext?.addEventListener("click", () => stepTrack(1, true));
+  el.miniShuffle?.addEventListener("click", () => {
+    state.shuffle = !state.shuffle;
+    save("ephoria_proj_shuffle", state.shuffle ? "1" : "0");
+    preloadNextTrack();
+    syncMiniPlayer();
+    if (state.activeProject && state.playingProject && state.activeProject.id === state.playingProject.id) renderProject();
+  });
+  el.miniMute?.addEventListener("click", () => applyVolume(state.volume || 1, !state.muted));
+  el.miniVol?.addEventListener("input", (e) => {
+    const val = Number(e.target.value);
+    applyVolume(val, val === 0);
+  });
+  el.miniProgressWrap?.addEventListener("click", (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const d = Number.isFinite(el.audio.duration) ? el.audio.duration : 0;
+    if (d > 0) {
+      el.audio.currentTime = ratio * d;
+      syncPlayerUI();
+    }
+  });
+  el.miniClose?.addEventListener("click", () => {
+    el.audio.pause();
+    state.miniClosed = true;
+    state.isPlaying = false;
+    syncPlayerUI();
+  });
+
   setInterval(() => {
     if (state.account) refreshBadges();
   }, 20000);
@@ -1981,10 +2177,14 @@
       return;
     }
     if (typing) return;
-    if (e.code === "Space" && state.activeProject && activeTrack()) {
+    if (e.code === "Space" && (state.playingProject || (state.activeProject && activeTrack()))) {
       e.preventDefault();
-      if (el.audio.paused) loadTrackAudio(activeTrack(), true);
-      else el.audio.pause();
+      if (el.audio.paused) {
+        if (state.playingSrcUrl) el.audio.play().catch(() => {});
+        else if (activeTrack()) loadTrackAudio(activeTrack(), true);
+      } else {
+        el.audio.pause();
+      }
     }
   });
 
@@ -2027,6 +2227,7 @@
   // Boot
   (async () => {
     applyTheme(state.theme);
+    applyVolume(state.volume, false);
     await loadSession();
     handleHash();
     updateScrollProgress();
