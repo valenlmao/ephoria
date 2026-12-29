@@ -535,7 +535,84 @@ function total_duration(array $project): float {
     return round($sum, 1);
 }
 
+function read_notifications(): array {
+    global $DATA_DIR;
+    $path = $DATA_DIR . '/notifications.json';
+    if (!file_exists($path)) return ['notifications' => []];
+    $parsed = json_decode((string)file_get_contents($path), true);
+    return is_array($parsed) && isset($parsed['notifications']) && is_array($parsed['notifications'])
+        ? $parsed : ['notifications' => []];
+}
+
+function write_notifications(array $data): void {
+    global $DATA_DIR;
+    write_json_atomic($DATA_DIR . '/notifications.json', $data);
+}
+
+function add_notification(string $recipient, string $actor, string $type, string $title, string $body = '', string $link = '#/'): void {
+    $rec = strtolower(sanitize_handle($recipient, ''));
+    $act = sanitize_handle($actor, '');
+    if ($rec === '' || $act === '' || $rec === strtolower($act)) return;
+    $ndb = read_notifications();
+    array_unshift($ndb['notifications'], [
+        'id' => 'nt_' . base_convert((string)time(), 10, 36) . '_' . bin2hex(random_bytes(3)),
+        'recipient' => $rec,
+        'actor' => $act,
+        'type' => $type,
+        'title' => sanitize_text($title, 160),
+        'body' => sanitize_text($body, 280),
+        'link' => sanitize_text($link, 240) ?: '#/',
+        'read' => false,
+        'createdAt' => iso_now(),
+    ]);
+    if (count($ndb['notifications']) > 500) {
+        $ndb['notifications'] = array_slice($ndb['notifications'], 0, 500);
+    }
+    write_notifications($ndb);
+}
+
+function read_messages(): array {
+    global $DATA_DIR;
+    $path = $DATA_DIR . '/messages.json';
+    if (!file_exists($path)) return ['messages' => []];
+    $parsed = json_decode((string)file_get_contents($path), true);
+    return is_array($parsed) && isset($parsed['messages']) && is_array($parsed['messages'])
+        ? $parsed : ['messages' => []];
+}
+
+function write_messages(array $data): void {
+    global $DATA_DIR;
+    write_json_atomic($DATA_DIR . '/messages.json', $data);
+}
+
+function parse_contributors($raw, string $ownerHandle): array {
+    $ownerKey = strtolower($ownerHandle);
+    $arr = is_array($raw)
+        ? $raw
+        : (is_string($raw) ? preg_split('/[\s,]+/', $raw) : []);
+    $out = [];
+    $seen = [];
+    foreach ($arr as $item) {
+        $h = sanitize_handle(ltrim((string)$item, '@'), '');
+        $key = strtolower($h);
+        if ($h === '' || !preg_match(HANDLE_RE, $h) || $key === $ownerKey || isset($seen[$key])) continue;
+        $seen[$key] = true;
+        $out[] = $h;
+        if (count($out) >= 12) break;
+    }
+    return $out;
+}
+
+function is_contributor(array $project, string $userLower): bool {
+    if ($userLower === '' || empty($project['contributors']) || !is_array($project['contributors'])) return false;
+    foreach ($project['contributors'] as $c) {
+        if (strtolower((string)$c) === $userLower) return true;
+    }
+    return false;
+}
+
 function summarize_project(array $project): array {
+    $project['contributors'] = is_array($project['contributors'] ?? null) ? $project['contributors'] : [];
     $project['trackCount'] = count($project['tracks'] ?? []);
     $project['totalDuration'] = total_duration($project);
     return $project;
@@ -544,7 +621,7 @@ function summarize_project(array $project): array {
 function can_view_project(array $project, string $user, string $key): bool {
     $u = strtolower(trim($user));
     if (($project['visibility'] ?? 'private') === 'public') return true;
-    if ($u !== '' && strtolower((string)($project['owner'] ?? '')) === $u) return true;
+    if ($u !== '' && (strtolower((string)($project['owner'] ?? '')) === $u || is_contributor($project, $u))) return true;
     if (($project['visibility'] ?? '') === 'unlisted' && $key !== '' && $key === ($project['shareKey'] ?? '')) return true;
     return false;
 }
@@ -809,7 +886,8 @@ if ($method === 'GET' && $path === '/api/projects') {
     foreach ($db['projects'] as $p) {
         $owner = strtolower((string)($p['owner'] ?? ''));
         $isPub = ($p['visibility'] ?? '') === 'public';
-        $isMine = $user !== '' && $owner === $user;
+        $isCollab = $user !== '' && is_contributor($p, $user);
+        $isMine = ($user !== '' && $owner === $user) || $isCollab;
         $isFol = $user !== '' && $isPub && isset($followed[$owner]);
         if ($isPub || $isMine) $allCount++;
         if ($isFol) $followingCount++;
@@ -844,6 +922,7 @@ if ($method === 'POST' && $path === '/api/projects') {
     $description = sanitize_text($b['description'] ?? '', 2000);
     $vis = in_array($b['visibility'] ?? '', VALID_VISIBILITY, true) ? $b['visibility'] : 'private';
     $allowDl = ($b['allowDownload'] ?? true) !== false;
+    $contributors = parse_contributors($b['contributors'] ?? [], $owner);
     $cover = resolve_uploaded_media($b['cover'] ?? null, IMAGE_EXTENSIONS);
 
     $nowIso = iso_now();
@@ -852,6 +931,7 @@ if ($method === 'POST' && $path === '/api/projects') {
         'title' => $title,
         'artist' => $artist,
         'owner' => $owner,
+        'contributors' => $contributors,
         'description' => $description,
         'visibility' => $vis,
         'shareKey' => bin2hex(random_bytes(5)),
@@ -865,6 +945,9 @@ if ($method === 'POST' && $path === '/api/projects') {
     $db = read_db();
     array_unshift($db['projects'], $project);
     write_db($db);
+    foreach ($contributors as $ch) {
+        add_notification($ch, $owner, 'contributor', "@$owner tagged you as a contributor", $project['title'], '#/p/' . $project['id']);
+    }
     json_out(201, ['project' => summarize_project($project)]);
 }
 
@@ -898,6 +981,15 @@ if (preg_match('#^/api/projects/([^/]+)$#', $path, $m)) {
         if (isset($b['description']) && is_string($b['description'])) $proj['description'] = sanitize_text($b['description'], 2000);
         if (isset($b['visibility']) && in_array($b['visibility'], VALID_VISIBILITY, true)) $proj['visibility'] = $b['visibility'];
         if (isset($b['allowDownload']) && is_bool($b['allowDownload'])) $proj['allowDownload'] = $b['allowDownload'];
+        $newlyTagged = [];
+        if (array_key_exists('contributors', $b)) {
+            $prevSet = array_map('strtolower', $proj['contributors'] ?? []);
+            $next = parse_contributors($b['contributors'], (string)$proj['owner']);
+            foreach ($next as $ch) {
+                if (!in_array(strtolower($ch), $prevSet, true)) $newlyTagged[] = $ch;
+            }
+            $proj['contributors'] = $next;
+        }
         if (array_key_exists('cover', $b)) {
             if ($b['cover'] === null) $proj['cover'] = null;
             else {
@@ -918,6 +1010,9 @@ if (preg_match('#^/api/projects/([^/]+)$#', $path, $m)) {
         }
         $proj['updatedAt'] = iso_now();
         write_db($db);
+        foreach ($newlyTagged as $ch) {
+            add_notification($ch, $u['handle'], 'contributor', '@' . $u['handle'] . ' tagged you as a contributor', $proj['title'], '#/p/' . $proj['id']);
+        }
         json_out(200, ['project' => summarize_project($proj)]);
     }
 
@@ -1142,6 +1237,7 @@ if ($method === 'POST' && preg_match('#^/api/projects/([^/]+)/tracks/([^/]+)/com
     usort($proj['tracks'][$tIdx]['comments'], fn($a, $c) => ($a['timeSec'] <=> $c['timeSec']));
     $proj['updatedAt'] = iso_now();
     write_db($db);
+    add_notification((string)$proj['owner'], $u['handle'], 'comment', '@' . $u['handle'] . ' left a note on ' . ($proj['tracks'][$tIdx]['title'] ?? 'track'), $text, '#/p/' . $proj['id']);
     json_out(201, ['project' => summarize_project($proj), 'comment' => $comment]);
 }
 
@@ -1220,6 +1316,9 @@ if ($method === 'POST' && preg_match('#^/api/profiles/([^/]+)/follow$#', $path, 
         $isFollowing = true;
     }
     write_profiles($pdb);
+    if ($isFollowing) {
+        add_notification((string)$target['handle'], $viewerRaw, 'follow', "@$viewerRaw started following you", '', '#/u/' . rawurlencode($viewerRaw));
+    }
     json_out(200, ['isFollowing' => $isFollowing, 'followerCount' => count($target['followers'])]);
 }
 
@@ -1554,6 +1653,162 @@ if ($method === 'DELETE' && $path === '/api/auth/account') {
     revoke_all_user_sessions($account['id']);
     clear_session_cookie();
     json_out(200, ['ok' => true]);
+}
+
+// ============================================================================
+// Notifications & Direct Messages
+// ============================================================================
+
+if ($method === 'GET' && $path === '/api/notifications') {
+    $u = require_auth();
+    $me = strtolower($u['handle']);
+    $ndb = read_notifications();
+    $list = array_values(array_filter($ndb['notifications'], fn($n) => ($n['recipient'] ?? '') === $me));
+    $list = array_slice($list, 0, 60);
+    $unread = count(array_filter($list, fn($n) => empty($n['read'])));
+    json_out(200, ['notifications' => $list, 'unreadCount' => $unread]);
+}
+
+if ($method === 'POST' && $path === '/api/notifications/read') {
+    $u = require_auth();
+    $me = strtolower($u['handle']);
+    $b = read_json_body();
+    $id = is_string($b['id'] ?? null) ? $b['id'] : '';
+    $ndb = read_notifications();
+    $unread = 0;
+    foreach ($ndb['notifications'] as &$n) {
+        if (($n['recipient'] ?? '') !== $me) continue;
+        if ($id === '' || ($n['id'] ?? '') === $id) $n['read'] = true;
+        if (empty($n['read'])) $unread++;
+    }
+    unset($n);
+    write_notifications($ndb);
+    json_out(200, ['ok' => true, 'unreadCount' => $unread]);
+}
+
+if ($method === 'GET' && $path === '/api/dm/threads') {
+    $u = require_auth();
+    $me = strtolower($u['handle']);
+    $mdb = read_messages();
+    $pdb = read_profiles();
+    $profByKey = [];
+    foreach ($pdb['profiles'] as $p) {
+        $profByKey[strtolower((string)($p['handle'] ?? ''))] = $p;
+    }
+    $threads = [];
+    $totalUnread = 0;
+    foreach ($mdb['messages'] as $m) {
+        $fromKey = strtolower((string)($m['from'] ?? ''));
+        $toKey = strtolower((string)($m['to'] ?? ''));
+        if ($fromKey !== $me && $toKey !== $me) continue;
+        $peerKey = $fromKey === $me ? $toKey : $fromKey;
+        $peerRaw = $fromKey === $me ? $m['to'] : $m['from'];
+        $isUnread = $toKey === $me && empty($m['read']);
+        if ($isUnread) $totalUnread++;
+        $prev = $threads[$peerKey] ?? null;
+        if (!$prev || strtotime((string)$m['createdAt']) > strtotime((string)$prev['lastAt'])) {
+            $p = $profByKey[$peerKey] ?? null;
+            $threads[$peerKey] = [
+                'handle' => $p ? $p['handle'] : $peerRaw,
+                'displayName' => $p ? ($p['displayName'] ?: $p['handle']) : $peerRaw,
+                'avatar' => $p['avatar'] ?? null,
+                'lastMessage' => $m['text'],
+                'lastAt' => $m['createdAt'],
+                'unreadCount' => ($prev['unreadCount'] ?? 0) + ($isUnread ? 1 : 0),
+            ];
+        } elseif ($isUnread) {
+            $threads[$peerKey]['unreadCount']++;
+        }
+    }
+    $list = array_values($threads);
+    usort($list, fn($a, $b) => strtotime((string)$b['lastAt']) <=> strtotime((string)$a['lastAt']));
+    json_out(200, ['threads' => $list, 'unreadCount' => $totalUnread]);
+}
+
+if ($method === 'GET' && preg_match('#^/api/dm/messages/([^/]+)$#', $path, $m)) {
+    $u = require_auth();
+    $me = strtolower($u['handle']);
+    $peerHandle = sanitize_handle(urldecode($m[1]), '');
+    $peerKey = strtolower($peerHandle);
+    if ($peerKey === '') json_out(400, ['error' => 'Invalid handle.']);
+    if ($peerKey === $me) json_out(400, ['error' => 'Cannot open a DM with yourself.']);
+
+    $pdb = read_profiles();
+    $db = read_db();
+    $peerProf = null;
+    foreach ($pdb['profiles'] as $p) {
+        if (strtolower((string)($p['handle'] ?? '')) === $peerKey) { $peerProf = $p; break; }
+    }
+    $mdb = read_messages();
+    $changed = false;
+    $messages = [];
+    foreach ($mdb['messages'] as &$msg) {
+        $f = strtolower((string)($msg['from'] ?? ''));
+        $t = strtolower((string)($msg['to'] ?? ''));
+        if (($f === $me && $t === $peerKey) || ($f === $peerKey && $t === $me)) {
+            if ($t === $me && empty($msg['read'])) {
+                $msg['read'] = true;
+                $changed = true;
+            }
+            $messages[] = $msg;
+        }
+    }
+    unset($msg);
+    if ($changed) write_messages($mdb);
+
+    $ndb = read_notifications();
+    $nChanged = false;
+    foreach ($ndb['notifications'] as &$n) {
+        if (($n['recipient'] ?? '') === $me && ($n['type'] ?? '') === 'dm' && strtolower((string)($n['actor'] ?? '')) === $peerKey && empty($n['read'])) {
+            $n['read'] = true;
+            $nChanged = true;
+        }
+    }
+    unset($n);
+    if ($nChanged) write_notifications($ndb);
+
+    json_out(200, [
+        'peer' => $peerProf
+            ? build_profile_summary($peerProf, $pdb['profiles'], $db['projects'], $u['handle'])
+            : ['handle' => $peerHandle, 'displayName' => $peerHandle, 'avatar' => null],
+        'messages' => $messages,
+    ]);
+}
+
+if ($method === 'POST' && preg_match('#^/api/dm/messages/([^/]+)$#', $path, $m)) {
+    $u = require_auth();
+    $meRaw = $u['handle'];
+    $me = strtolower($meRaw);
+    $peerHandle = sanitize_handle(urldecode($m[1]), '');
+    $peerKey = strtolower($peerHandle);
+    if ($peerKey === '') json_out(400, ['error' => 'Invalid handle.']);
+    if ($peerKey === $me) json_out(400, ['error' => 'You cannot message yourself.']);
+
+    $b = read_json_body();
+    $text = sanitize_text($b['text'] ?? '', 1000);
+    if ($text === '') json_out(400, ['error' => 'Message cannot be empty.']);
+
+    $adb = read_accounts();
+    $targetAcc = null;
+    foreach ($adb['accounts'] as $a) {
+        if (strtolower((string)$a['handle']) === $peerKey) { $targetAcc = $a; break; }
+    }
+    if (!$targetAcc) json_out(404, ['error' => "Producer @$peerHandle not found."]);
+
+    $mdb = read_messages();
+    $msg = [
+        'id' => 'dm_' . base_convert((string)time(), 10, 36) . '_' . bin2hex(random_bytes(3)),
+        'from' => $meRaw,
+        'to' => $targetAcc['handle'],
+        'text' => $text,
+        'read' => false,
+        'createdAt' => iso_now(),
+    ];
+    $mdb['messages'][] = $msg;
+    write_messages($mdb);
+
+    add_notification($targetAcc['handle'], $meRaw, 'dm', "@$meRaw sent you a message", $text, '#/dm/' . rawurlencode($meRaw));
+    json_out(201, ['message' => $msg]);
 }
 
 json_out(404, ['error' => 'Not found']);

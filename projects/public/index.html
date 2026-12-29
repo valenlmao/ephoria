@@ -24,6 +24,11 @@
 
       <div class="topbar-right">
         <a href="#/members" class="nav-link" id="nav-members-link">Producers</a>
+        <a href="#/dm" class="nav-link" id="nav-dm-link" hidden>Messages <span class="nav-badge" id="dm-badge" hidden>0</span></a>
+        <button type="button" class="icon-btn notif-btn" id="notif-btn" aria-label="Notifications" title="Notifications" hidden>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span class="notif-dot" id="notif-dot" hidden>0</span>
+        </button>
         <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle dark mode" title="Toggle theme">
           <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
           <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
@@ -128,6 +133,40 @@
     <div id="profile-content"></div>
   </main>
 
+  <!-- Direct Messages (#/dm and #/dm/:handle) -->
+  <main class="container" id="view-dm" hidden>
+    <section class="gallery-head reveal">
+      <div class="gallery-title-wrap">
+        <h1 class="page-title">Messages</h1>
+        <p class="page-subtitle">Direct producer-to-producer notes and collaboration chat.</p>
+      </div>
+      <form id="dm-new-form" class="dm-new-form">
+        <input type="text" id="dm-new-handle" class="input" placeholder="Message @handle…" maxlength="24" aria-label="Producer handle" />
+        <button type="submit" class="btn btn-secondary btn-sm">Open</button>
+      </form>
+    </section>
+
+    <section class="dm-shell reveal" id="dm-shell">
+      <aside class="dm-sidebar" id="dm-sidebar">
+        <div class="dm-sidebar-head">
+          <h2 class="section-title">Threads</h2>
+        </div>
+        <div id="dm-threads-list" class="dm-threads-list"></div>
+      </aside>
+
+      <div class="dm-main" id="dm-main">
+        <div class="dm-thread-head" id="dm-thread-head">
+          <span class="mono-small">Select a conversation or enter a @handle above.</span>
+        </div>
+        <div class="dm-messages-list" id="dm-messages-list"></div>
+        <form id="dm-compose-form" class="dm-compose-form" hidden>
+          <input type="text" id="dm-input" class="input" placeholder="Write a message…" maxlength="1000" required />
+          <button type="submit" class="btn btn-primary btn-sm">Send</button>
+        </form>
+      </div>
+    </section>
+  </main>
+
   <!-- Create / Edit Project Modal -->
   <div class="modal-backdrop" id="project-modal" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pm-title">
@@ -153,6 +192,10 @@
               <option value="public">Public (listed in gallery)</option>
             </select>
           </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="pm-contributors">Tag contributors <span class="optional">(handles, comma-separated)</span></label>
+          <input type="text" id="pm-contributors" class="input" placeholder="kaito, nina.wav" maxlength="240" />
         </div>
         <div class="field">
           <label class="field-label" for="pm-desc">Notes / Subtitle <span class="optional">(optional)</span></label>
@@ -471,6 +514,22 @@
           <button type="submit" class="btn btn-primary" id="ep-submit">Save profile</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Notifications Modal -->
+  <div class="modal-backdrop" id="notifications-modal" hidden>
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="notif-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="notif-title">Notifications</h2>
+        <div class="avatar-edit-actions">
+          <button type="button" class="text-btn" id="notif-mark-all">Mark all read</button>
+          <button type="button" class="icon-btn" id="notif-close" aria-label="Close">×</button>
+        </div>
+      </div>
+      <div class="modal-form">
+        <div id="notif-list" class="notif-list" aria-live="polite"></div>
+      </div>
     </div>
   </div>
 

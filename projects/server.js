@@ -444,6 +444,82 @@ function writeDb(data) {
   fs.renameSync(tmp, DB_PATH);
 }
 
+const NOTIFICATIONS_PATH = path.join(DATA_DIR, "notifications.json");
+const MESSAGES_PATH = path.join(DATA_DIR, "messages.json");
+
+function readNotifications() {
+  if (!fs.existsSync(NOTIFICATIONS_PATH)) return { notifications: [] };
+  try {
+    const parsed = JSON.parse(fs.readFileSync(NOTIFICATIONS_PATH, "utf8"));
+    return parsed && Array.isArray(parsed.notifications) ? parsed : { notifications: [] };
+  } catch {
+    return { notifications: [] };
+  }
+}
+
+function writeNotifications(data) {
+  writeJsonAtomic(NOTIFICATIONS_PATH, data);
+}
+
+function addNotification({ recipient, actor, type, title, body = "", link = "#/" }) {
+  const rec = sanitizeHandle(recipient, "").toLowerCase();
+  const act = sanitizeHandle(actor, "");
+  if (!rec || !act || rec === act.toLowerCase()) return;
+  const ndb = readNotifications();
+  ndb.notifications.unshift({
+    id: `nt_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`,
+    recipient: rec,
+    actor: act,
+    type,
+    title: sanitizeText(title, 160),
+    body: sanitizeText(body, 280),
+    link: sanitizeText(link, 240) || "#/",
+    read: false,
+    createdAt: new Date().toISOString(),
+  });
+  if (ndb.notifications.length > 500) ndb.notifications = ndb.notifications.slice(0, 500);
+  writeNotifications(ndb);
+}
+
+function readMessages() {
+  if (!fs.existsSync(MESSAGES_PATH)) return { messages: [] };
+  try {
+    const parsed = JSON.parse(fs.readFileSync(MESSAGES_PATH, "utf8"));
+    return parsed && Array.isArray(parsed.messages) ? parsed : { messages: [] };
+  } catch {
+    return { messages: [] };
+  }
+}
+
+function writeMessages(data) {
+  writeJsonAtomic(MESSAGES_PATH, data);
+}
+
+function parseContributors(raw, ownerHandle) {
+  const ownerKey = (ownerHandle || "").toLowerCase();
+  const arr = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+      ? raw.split(/[\s,]+/)
+      : [];
+  const out = [];
+  const seen = new Set();
+  for (const item of arr) {
+    const h = sanitizeHandle(String(item || "").replace(/^@+/, ""), "");
+    const key = h.toLowerCase();
+    if (!h || !HANDLE_RE.test(h) || key === ownerKey || seen.has(key)) continue;
+    seen.add(key);
+    out.push(h);
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+function isContributor(project, userLower) {
+  if (!userLower || !Array.isArray(project?.contributors)) return false;
+  return project.contributors.some((c) => String(c).toLowerCase() === userLower);
+}
+
 function totalDuration(project) {
   let sum = 0;
   for (const t of project.tracks || []) {
@@ -456,6 +532,7 @@ function totalDuration(project) {
 function summarize(project) {
   return {
     ...project,
+    contributors: Array.isArray(project.contributors) ? project.contributors : [],
     trackCount: (project.tracks || []).length,
     totalDuration: totalDuration(project),
   };
@@ -464,7 +541,7 @@ function summarize(project) {
 function canView(project, user, key) {
   const u = (user || "").trim().toLowerCase();
   if (project.visibility === "public") return true;
-  if (u && (project.owner || "").toLowerCase() === u) return true;
+  if (u && ((project.owner || "").toLowerCase() === u || isContributor(project, u))) return true;
   if (project.visibility === "unlisted" && key && key === project.shareKey) return true;
   return false;
 }
@@ -634,24 +711,27 @@ app.get("/api/projects", (req, res) => {
     }
   }
 
+  const canListAll = (p) => p.visibility === "public" || (user && ((p.owner || "").toLowerCase() === user || isContributor(p, user)));
+  const isMineOrCollab = (p) => user && ((p.owner || "").toLowerCase() === user || isContributor(p, user));
+
   let list = db.projects.slice();
   if (view === "mine") {
-    list = list.filter((p) => user && (p.owner || "").toLowerCase() === user);
+    list = list.filter(isMineOrCollab);
   } else if (view === "following") {
     list = list.filter((p) => user && p.visibility === "public" && followedHandles.has((p.owner || "").toLowerCase()));
   } else if (view === "public") {
     list = list.filter((p) => p.visibility === "public");
   } else {
-    list = list.filter((p) => p.visibility === "public" || (user && (p.owner || "").toLowerCase() === user));
+    list = list.filter(canListAll);
   }
   list.sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
 
   res.json({
     projects: list.map(summarize),
     counts: {
-      all: db.projects.filter((p) => p.visibility === "public" || (user && (p.owner || "").toLowerCase() === user)).length,
+      all: db.projects.filter(canListAll).length,
       following: user ? db.projects.filter((p) => p.visibility === "public" && followedHandles.has((p.owner || "").toLowerCase())).length : 0,
-      mine: db.projects.filter((p) => user && (p.owner || "").toLowerCase() === user).length,
+      mine: db.projects.filter(isMineOrCollab).length,
       public: db.projects.filter((p) => p.visibility === "public").length,
     },
   });
@@ -675,6 +755,7 @@ app.post("/api/projects", requireAuth, (req, res) => {
   const description = sanitizeText(b.description || "", 2000);
   const visibility = VALID_VISIBILITY.has(b.visibility) ? b.visibility : "private";
   const allowDownload = b.allowDownload !== false;
+  const contributors = parseContributors(b.contributors, owner);
 
   const cover = resolveUploadedMedia(b.cover, IMAGE_EXTENSIONS);
 
@@ -684,6 +765,7 @@ app.post("/api/projects", requireAuth, (req, res) => {
     title,
     artist,
     owner,
+    contributors,
     description,
     visibility,
     shareKey: makeShareKey(),
@@ -697,6 +779,16 @@ app.post("/api/projects", requireAuth, (req, res) => {
   const db = readDb();
   db.projects.unshift(project);
   writeDb(db);
+  for (const ch of contributors) {
+    addNotification({
+      recipient: ch,
+      actor: owner,
+      type: "contributor",
+      title: `@${owner} tagged you as a contributor`,
+      body: project.title,
+      link: `#/p/${project.id}`,
+    });
+  }
   res.status(201).json({ project: summarize(project) });
 });
 
@@ -714,6 +806,15 @@ app.patch("/api/projects/:id", requireAuth, (req, res) => {
   if (typeof b.description === "string") project.description = sanitizeText(b.description, 2000);
   if (b.visibility && VALID_VISIBILITY.has(b.visibility)) project.visibility = b.visibility;
   if (typeof b.allowDownload === "boolean") project.allowDownload = b.allowDownload;
+  const newlyTagged = [];
+  if ("contributors" in b) {
+    const prevSet = new Set((project.contributors || []).map((c) => String(c).toLowerCase()));
+    const next = parseContributors(b.contributors, project.owner);
+    for (const ch of next) {
+      if (!prevSet.has(ch.toLowerCase())) newlyTagged.push(ch);
+    }
+    project.contributors = next;
+  }
   if ("cover" in b) {
     if (b.cover === null) project.cover = null;
     else {
@@ -734,6 +835,16 @@ app.patch("/api/projects/:id", requireAuth, (req, res) => {
   }
   project.updatedAt = new Date().toISOString();
   writeDb(db);
+  for (const ch of newlyTagged) {
+    addNotification({
+      recipient: ch,
+      actor: req.authUser.handle,
+      type: "contributor",
+      title: `@${req.authUser.handle} tagged you as a contributor`,
+      body: project.title,
+      link: `#/p/${project.id}`,
+    });
+  }
   res.json({ project: summarize(project) });
 });
 
@@ -912,6 +1023,14 @@ app.post("/api/projects/:id/tracks/:trackId/comments", requireAuth, (req, res) =
   if (!Array.isArray(track.comments)) track.comments = [];
   track.comments.push(comment);
   writeDb(db);
+  addNotification({
+    recipient: project.owner,
+    actor: req.authUser.handle,
+    type: "comment",
+    title: `@${req.authUser.handle} left a note on ${track.title}`,
+    body: text,
+    link: `#/p/${project.id}`,
+  });
   res.status(201).json({ project: summarize(project), comment });
 });
 
@@ -1151,6 +1270,15 @@ app.post("/api/profiles/:handle/follow", requireAuth, (req, res) => {
     isFollowing = true;
   }
   writeProfiles(pdb);
+  if (isFollowing) {
+    addNotification({
+      recipient: target.handle,
+      actor: viewerRaw,
+      type: "follow",
+      title: `@${viewerRaw} started following you`,
+      link: `#/u/${encodeURIComponent(viewerRaw)}`,
+    });
+  }
   res.json({ isFollowing, followerCount: target.followers.length });
 });
 
@@ -1376,6 +1504,147 @@ app.delete("/api/auth/account", requireAuth, (req, res) => {
   revokeAllUserSessions(account.id);
   clearSessionCookie(res);
   res.json({ ok: true });
+});
+
+// Notifications & Direct Messages
+app.get("/api/notifications", requireAuth, (req, res) => {
+  const me = req.authUser.handle.toLowerCase();
+  const ndb = readNotifications();
+  const list = ndb.notifications
+    .filter((n) => n.recipient === me)
+    .slice(0, 60);
+  const unreadCount = list.filter((n) => !n.read).length;
+  res.json({ notifications: list, unreadCount });
+});
+
+app.post("/api/notifications/read", requireAuth, (req, res) => {
+  const me = req.authUser.handle.toLowerCase();
+  const id = typeof req.body?.id === "string" ? req.body.id : "";
+  const ndb = readNotifications();
+  for (const n of ndb.notifications) {
+    if (n.recipient !== me) continue;
+    if (!id || n.id === id) n.read = true;
+  }
+  writeNotifications(ndb);
+  const unreadCount = ndb.notifications.filter((n) => n.recipient === me && !n.read).length;
+  res.json({ ok: true, unreadCount });
+});
+
+app.get("/api/dm/threads", requireAuth, (req, res) => {
+  const me = req.authUser.handle.toLowerCase();
+  const mdb = readMessages();
+  const pdb = readProfiles();
+  const profByKey = new Map(pdb.profiles.map((p) => [String(p.handle || "").toLowerCase(), p]));
+  const threadMap = new Map();
+  let totalUnread = 0;
+
+  for (const m of mdb.messages) {
+    const fromKey = String(m.from || "").toLowerCase();
+    const toKey = String(m.to || "").toLowerCase();
+    if (fromKey !== me && toKey !== me) continue;
+    const peerKey = fromKey === me ? toKey : fromKey;
+    const peerRaw = fromKey === me ? m.to : m.from;
+    const isUnread = toKey === me && !m.read;
+    if (isUnread) totalUnread++;
+    const prev = threadMap.get(peerKey);
+    if (!prev || new Date(m.createdAt) > new Date(prev.lastAt)) {
+      const p = profByKey.get(peerKey);
+      threadMap.set(peerKey, {
+        handle: p?.handle || peerRaw,
+        displayName: p?.displayName || peerRaw,
+        avatar: p?.avatar || null,
+        lastMessage: m.text,
+        lastAt: m.createdAt,
+        unreadCount: (prev?.unreadCount || 0) + (isUnread ? 1 : 0),
+      });
+    } else if (isUnread) {
+      prev.unreadCount += 1;
+    }
+  }
+
+  const threads = [...threadMap.values()].sort((a, b) => new Date(b.lastAt) - new Date(a.lastAt));
+  res.json({ threads, unreadCount: totalUnread });
+});
+
+app.get("/api/dm/messages/:handle", requireAuth, (req, res) => {
+  const me = req.authUser.handle.toLowerCase();
+  const peerHandle = sanitizeHandle(req.params.handle, "");
+  const peerKey = peerHandle.toLowerCase();
+  if (!peerKey) return res.status(400).json({ error: "Invalid handle." });
+  if (peerKey === me) return res.status(400).json({ error: "Cannot open a DM with yourself." });
+
+  const pdb = readProfiles();
+  const db = readDb();
+  const peerProf = pdb.profiles.find((p) => String(p.handle || "").toLowerCase() === peerKey);
+  const mdb = readMessages();
+  let changed = false;
+  const messages = [];
+  for (const m of mdb.messages) {
+    const f = String(m.from || "").toLowerCase();
+    const t = String(m.to || "").toLowerCase();
+    if ((f === me && t === peerKey) || (f === peerKey && t === me)) {
+      if (t === me && !m.read) { m.read = true; changed = true; }
+      messages.push(m);
+    }
+  }
+  if (changed) writeMessages(mdb);
+
+  // Also mark matching DM notifications as read
+  const ndb = readNotifications();
+  let nChanged = false;
+  for (const n of ndb.notifications) {
+    if (n.recipient === me && n.type === "dm" && String(n.actor || "").toLowerCase() === peerKey && !n.read) {
+      n.read = true;
+      nChanged = true;
+    }
+  }
+  if (nChanged) writeNotifications(ndb);
+
+  res.json({
+    peer: peerProf
+      ? buildProfileSummary(peerProf, pdb.profiles, db.projects, req.authUser.handle)
+      : { handle: peerHandle, displayName: peerHandle, avatar: null },
+    messages,
+  });
+});
+
+app.post("/api/dm/messages/:handle", requireAuth, (req, res) => {
+  const meRaw = req.authUser.handle;
+  const me = meRaw.toLowerCase();
+  const peerHandle = sanitizeHandle(req.params.handle, "");
+  const peerKey = peerHandle.toLowerCase();
+  if (!peerKey) return res.status(400).json({ error: "Invalid handle." });
+  if (peerKey === me) return res.status(400).json({ error: "You cannot message yourself." });
+
+  const text = sanitizeText(req.body?.text, 1000);
+  if (!text) return res.status(400).json({ error: "Message cannot be empty." });
+
+  const adb = readAccounts();
+  const targetAcc = adb.accounts.find((a) => a.handle.toLowerCase() === peerKey);
+  if (!targetAcc) return res.status(404).json({ error: `Producer @${peerHandle} not found.` });
+
+  const mdb = readMessages();
+  const msg = {
+    id: `dm_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`,
+    from: meRaw,
+    to: targetAcc.handle,
+    text,
+    read: false,
+    createdAt: new Date().toISOString(),
+  };
+  mdb.messages.push(msg);
+  writeMessages(mdb);
+
+  addNotification({
+    recipient: targetAcc.handle,
+    actor: meRaw,
+    type: "dm",
+    title: `@${meRaw} sent you a message`,
+    body: text,
+    link: `#/dm/${encodeURIComponent(meRaw)}`,
+  });
+
+  res.status(201).json({ message: msg });
 });
 
 app.get("/api/health", (req, res) => res.json({ status: "ok", app: "ephoria-projects" }));

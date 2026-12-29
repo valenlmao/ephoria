@@ -36,6 +36,15 @@
     profileTab: "projects", // "projects" | "following"
     draftAvatar: null,
     searchTimer: null,
+    // Notifications & DM chat
+    notifications: [],
+    unreadNotifs: 0,
+    dmThreads: [],
+    dmUnread: 0,
+    activeDmHandle: null,
+    dmMessages: [],
+    dmTimer: null,
+    pollTimer: null,
   };
 
   const $ = (s, r = document) => r.querySelector(s);
@@ -44,6 +53,10 @@
   const el = {
     audio: $("#global-audio"),
     navMembersLink: $("#nav-members-link"),
+    navDmLink: $("#nav-dm-link"),
+    dmBadge: $("#dm-badge"),
+    notifBtn: $("#notif-btn"),
+    notifDot: $("#notif-dot"),
     themeToggle: $("#theme-toggle"),
     signinBtn: $("#signin-btn"),
     profileBtn: $("#profile-btn"),
@@ -59,6 +72,7 @@
     viewProject: $("#view-project"),
     viewMembers: $("#view-members"),
     viewProfile: $("#view-profile"),
+    viewDm: $("#view-dm"),
     galleryTabs: $("#gallery-tabs"),
     projectGrid: $("#project-grid"),
     galleryEmpty: $("#gallery-empty"),
@@ -66,6 +80,13 @@
     membersSearch: $("#members-search"),
     membersList: $("#members-list"),
     profileContent: $("#profile-content"),
+    dmNewForm: $("#dm-new-form"),
+    dmNewHandle: $("#dm-new-handle"),
+    dmThreadsList: $("#dm-threads-list"),
+    dmThreadHead: $("#dm-thread-head"),
+    dmMessagesList: $("#dm-messages-list"),
+    dmComposeForm: $("#dm-compose-form"),
+    dmInput: $("#dm-input"),
     // Project modal
     projectModal: $("#project-modal"),
     pmTitle: $("#pm-title"),
@@ -75,6 +96,7 @@
     pmName: $("#pm-name"),
     pmArtist: $("#pm-artist"),
     pmVis: $("#pm-vis"),
+    pmContributors: $("#pm-contributors"),
     pmDesc: $("#pm-desc"),
     pmDl: $("#pm-dl"),
     pmCoverZone: $("#pm-cover-zone"),
@@ -184,6 +206,10 @@
     epLinksList: $("#ep-links-list"),
     epError: $("#ep-error"),
     epSubmit: $("#ep-submit"),
+    notifModal: $("#notifications-modal"),
+    notifClose: $("#notif-close"),
+    notifMarkAll: $("#notif-mark-all"),
+    notifList: $("#notif-list"),
     toastRegion: $("#toast-region"),
   };
 
@@ -291,11 +317,18 @@
     const signedIn = Boolean(state.account);
     el.signinBtn.hidden = signedIn;
     el.profileBtn.hidden = !signedIn;
+    if (el.navDmLink) el.navDmLink.hidden = !signedIn;
+    if (el.notifBtn) el.notifBtn.hidden = !signedIn;
     if (signedIn) {
       syncHeaderAvatar(state.currentProfile);
       el.menuHandle.textContent = `@${state.account.handle}`;
       el.menuEmail.textContent = state.account.email || "";
       el.menuAvatar.innerHTML = avatarInner(state.currentProfile, state.account.handle);
+    } else {
+      state.unreadNotifs = 0;
+      state.dmUnread = 0;
+      if (el.notifDot) el.notifDot.hidden = true;
+      if (el.dmBadge) el.dmBadge.hidden = true;
     }
   }
 
@@ -304,6 +337,7 @@
     state.user = account?.handle || "";
     state.currentProfile = profile || null;
     syncAuthUI();
+    if (state.account) refreshBadges();
   }
 
   async function loadSession() {
@@ -359,13 +393,20 @@
     el.viewProject.hidden = name !== "project";
     el.viewMembers.hidden = name !== "members";
     el.viewProfile.hidden = name !== "profile";
+    if (el.viewDm) el.viewDm.hidden = name !== "dm";
     el.navMembersLink?.classList.toggle("active", name === "members" || name === "profile");
+    el.navDmLink?.classList.toggle("active", name === "dm");
+    if (name !== "dm" && state.dmTimer) {
+      clearInterval(state.dmTimer);
+      state.dmTimer = null;
+    }
   }
 
   function handleHash() {
     const h = window.location.hash || "#/";
     const projMatch = h.match(/^#\/p\/([a-zA-Z0-9_-]+)(?:\?key=([a-zA-Z0-9_-]+))?/);
     const profMatch = h.match(/^#\/u\/([^/?#]+)/);
+    const dmMatch = h.match(/^#\/dm(?:\/([^/?#]+))?/);
     if (projMatch) {
       setActiveView("project");
       state.activeShareKey = projMatch[2] || "";
@@ -379,6 +420,13 @@
       if (state.activeProfileHandle !== handle) state.profileTab = "projects";
       state.activeProfileHandle = handle;
       loadProfile(handle);
+    } else if (dmMatch) {
+      setActiveView("dm");
+      state.activeProject = null;
+      state.activeTrackId = null;
+      let peer = dmMatch[1] || "";
+      try { peer = decodeURIComponent(peer); } catch {}
+      openDmView(peer || null);
     } else if (h === "#/members" || h.startsWith("#/members?")) {
       setActiveView("members");
       state.activeProject = null;
@@ -684,6 +732,10 @@
          </section>`
       : "";
 
+    const contribsHtml = (p.contributors || []).length
+      ? `<div class="proj-contributors"><span>Contributors:</span>${p.contributors.map((c) => `<a href="#/u/${encodeURIComponent(c)}" class="profile-link">@${esc(c)}</a>`).join("")}</div>`
+      : "";
+
     el.projectContent.innerHTML = `
       <section class="proj-hero">
         <div class="proj-cover-wrap">
@@ -698,6 +750,7 @@
             ${p.totalDuration ? `<span>·</span><span>${fmtTime(p.totalDuration)}</span>` : ""}
           </div>
           <h1 class="proj-title">${esc(p.title)}</h1>
+          ${contribsHtml}
           ${p.description ? `<p class="proj-desc">${esc(p.description)}</p>` : ""}
           ${linksHtml}
           <div class="proj-actions">
@@ -945,6 +998,7 @@
     el.pmName.value = proj?.title || "";
     el.pmArtist.value = proj?.artist || state.user;
     el.pmVis.value = proj?.visibility || "private";
+    if (el.pmContributors) el.pmContributors.value = (proj?.contributors || []).join(", ");
     el.pmDesc.value = proj?.description || "";
     el.pmDl.checked = proj ? proj.allowDownload !== false : true;
     state.draftCover = proj?.cover ? { ...proj.cover } : null;
@@ -980,6 +1034,7 @@
       user: state.user,
       owner: state.user,
       visibility: el.pmVis.value,
+      contributors: el.pmContributors ? el.pmContributors.value.trim() : "",
       description: el.pmDesc.value.trim(),
       allowDownload: el.pmDl.checked,
       cover: state.draftCover,
@@ -1100,7 +1155,7 @@
       <div class="member-actions">
         ${isSelf
           ? `<a href="#/u/${encodeURIComponent(m.handle)}" class="btn btn-secondary btn-sm">View profile</a>`
-          : `<button type="button" class="btn ${m.isFollowing ? "btn-secondary" : "btn-primary"} btn-sm" data-follow-handle="${esc(m.handle)}">${m.isFollowing ? "Following" : "Follow"}</button>`}
+          : `<a href="#/dm/${encodeURIComponent(m.handle)}" class="btn btn-secondary btn-sm">Message</a><button type="button" class="btn ${m.isFollowing ? "btn-secondary" : "btn-primary"} btn-sm" data-follow-handle="${esc(m.handle)}">${m.isFollowing ? "Following" : "Follow"}</button>`}
       </div>
     </div>`;
   }
@@ -1206,7 +1261,7 @@
         <div class="prof-hero-actions">
           ${p.isSelf
             ? `<button type="button" class="btn btn-primary btn-sm" data-prof-action="edit">Edit profile</button><button type="button" class="btn btn-secondary btn-sm" data-prof-action="settings">Account</button>`
-            : `<button type="button" class="btn ${p.isFollowing ? "btn-secondary" : "btn-primary"} btn-sm" data-follow-handle="${esc(p.handle)}">${p.isFollowing ? "Following" : "Follow"}</button>`}
+            : `<button type="button" class="btn ${p.isFollowing ? "btn-secondary" : "btn-primary"} btn-sm" data-follow-handle="${esc(p.handle)}">${p.isFollowing ? "Following" : "Follow"}</button><a href="#/dm/${encodeURIComponent(p.handle)}" class="btn btn-secondary btn-sm">Message</a>`}
           <button type="button" class="btn btn-secondary btn-sm" data-prof-action="share">Copy link</button>
         </div>
       </section>
@@ -1696,6 +1751,223 @@
     }
   });
 
+  // Notifications & Direct Messages
+  function syncBadgesUI() {
+    if (el.notifDot) {
+      el.notifDot.textContent = String(state.unreadNotifs || 0);
+      el.notifDot.hidden = !state.account || !state.unreadNotifs;
+    }
+    if (el.dmBadge) {
+      el.dmBadge.textContent = String(state.dmUnread || 0);
+      el.dmBadge.hidden = !state.account || !state.dmUnread;
+    }
+  }
+
+  async function refreshBadges() {
+    if (!state.account) return;
+    try {
+      const [nd, dd] = await Promise.all([
+        api("/api/notifications").catch(() => null),
+        api("/api/dm/threads").catch(() => null),
+      ]);
+      if (nd) {
+        state.notifications = nd.notifications || [];
+        state.unreadNotifs = nd.unreadCount || 0;
+      }
+      if (dd) {
+        state.dmThreads = dd.threads || [];
+        state.dmUnread = dd.unreadCount || 0;
+      }
+      syncBadgesUI();
+    } catch {}
+  }
+
+  function renderNotifications() {
+    if (!state.notifications.length) {
+      el.notifList.innerHTML = `<p class="modal-note">No notifications yet.</p>`;
+      return;
+    }
+    el.notifList.innerHTML = state.notifications.map((n) => {
+      const dt = n.createdAt ? new Date(n.createdAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+      return `
+        <button type="button" class="notif-item${n.read ? "" : " unread"}" data-notif-id="${esc(n.id)}" data-notif-link="${esc(n.link || "#/")}">
+          <span class="notif-item-title">${esc(n.title)}</span>
+          ${n.body ? `<span class="notif-item-body">${esc(n.body)}</span>` : ""}
+          <span class="notif-item-time">${esc(dt)}</span>
+        </button>
+      `;
+    }).join("");
+  }
+
+  async function openNotificationsModal() {
+    if (!requireSignedIn("Sign in to view notifications.")) return;
+    el.notifList.innerHTML = `<p class="modal-note">Loading…</p>`;
+    el.notifModal.hidden = false;
+    await refreshBadges();
+    renderNotifications();
+  }
+
+  el.notifBtn?.addEventListener("click", openNotificationsModal);
+  el.notifClose?.addEventListener("click", () => { el.notifModal.hidden = true; });
+  el.notifMarkAll?.addEventListener("click", async () => {
+    try {
+      await api("/api/notifications/read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      state.notifications.forEach((n) => { n.read = true; });
+      state.unreadNotifs = 0;
+      syncBadgesUI();
+      renderNotifications();
+    } catch (err) { toast(err.message); }
+  });
+  el.notifList?.addEventListener("click", async (e) => {
+    const item = e.target.closest("[data-notif-id]");
+    if (!item) return;
+    const id = item.dataset.notifId;
+    const link = item.dataset.notifLink || "#/";
+    try {
+      const res = await api("/api/notifications/read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      const target = state.notifications.find((n) => n.id === id);
+      if (target) target.read = true;
+      state.unreadNotifs = res.unreadCount ?? 0;
+      syncBadgesUI();
+    } catch {}
+    el.notifModal.hidden = true;
+    window.location.hash = link;
+  });
+
+  function renderDmThreads() {
+    if (!el.dmThreadsList) return;
+    if (!state.dmThreads.length) {
+      el.dmThreadsList.innerHTML = `<p class="modal-note" style="padding:12px 0;">No messages yet.</p>`;
+      return;
+    }
+    el.dmThreadsList.innerHTML = state.dmThreads.map((t) => {
+      const isAct = state.activeDmHandle && t.handle.toLowerCase() === state.activeDmHandle.toLowerCase();
+      return `
+        <button type="button" class="dm-thread-row${isAct ? " active" : ""}" data-dm-peer="${esc(t.handle)}">
+          <span class="dm-thread-avatar">${avatarInner(t, t.handle)}</span>
+          <span class="dm-thread-info">
+            <span class="dm-thread-name">@${esc(t.handle)}</span>
+            <span class="dm-thread-preview">${esc(t.lastMessage || "")}</span>
+          </span>
+          ${t.unreadCount ? `<span class="nav-badge">${t.unreadCount}</span>` : ""}
+        </button>
+      `;
+    }).join("");
+  }
+
+  function renderDmMessages(peer) {
+    if (!el.dmMessagesList) return;
+    if (!peer) {
+      el.dmThreadHead.innerHTML = `<span class="mono-small">Select a conversation or enter a @handle above.</span>`;
+      el.dmComposeForm.hidden = true;
+      el.dmMessagesList.innerHTML = "";
+      return;
+    }
+    el.dmThreadHead.innerHTML = `
+      <a href="#/u/${encodeURIComponent(peer.handle)}" class="profile-link">@${esc(peer.handle)}</a>
+      <span class="mono-small">${esc(peer.displayName || peer.handle)}</span>
+    `;
+    el.dmComposeForm.hidden = false;
+    if (!state.dmMessages.length) {
+      el.dmMessagesList.innerHTML = `<p class="modal-note">No messages with @${esc(peer.handle)} yet. Say hello below.</p>`;
+      return;
+    }
+    const meKey = state.user.toLowerCase();
+    el.dmMessagesList.innerHTML = state.dmMessages.map((m) => {
+      const mine = (m.from || "").toLowerCase() === meKey;
+      const dt = m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+      return `
+        <div class="dm-msg${mine ? " mine" : ""}">
+          <span class="dm-msg-text">${esc(m.text)}</span>
+          <span class="dm-msg-time">${esc(dt)}</span>
+        </div>
+      `;
+    }).join("");
+    el.dmMessagesList.scrollTop = el.dmMessagesList.scrollHeight;
+  }
+
+  async function loadDmConversation(handle) {
+    if (!state.account || !handle) return;
+    try {
+      const data = await api(`/api/dm/messages/${encodeURIComponent(handle)}`);
+      state.activeDmHandle = data.peer?.handle || handle;
+      state.dmMessages = data.messages || [];
+      renderDmMessages(data.peer || { handle });
+      await refreshBadges();
+      renderDmThreads();
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  async function openDmView(peerHandle = null) {
+    if (!requireSignedIn("Sign in to use Direct Messages.")) {
+      window.location.hash = "#/";
+      return;
+    }
+    if (state.dmTimer) { clearInterval(state.dmTimer); state.dmTimer = null; }
+    state.activeDmHandle = peerHandle || state.activeDmHandle;
+    await refreshBadges();
+    renderDmThreads();
+    if (state.activeDmHandle) {
+      await loadDmConversation(state.activeDmHandle);
+    } else if (state.dmThreads.length) {
+      await loadDmConversation(state.dmThreads[0].handle);
+    } else {
+      renderDmMessages(null);
+    }
+    state.dmTimer = setInterval(() => {
+      if (state.account && !el.viewDm.hidden && state.activeDmHandle) {
+        loadDmConversation(state.activeDmHandle);
+      }
+    }, 6000);
+  }
+
+  el.dmNewForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const h = el.dmNewHandle.value.trim().replace(/^@+/, "");
+    if (!h) return;
+    el.dmNewHandle.value = "";
+    window.location.hash = `#/dm/${encodeURIComponent(h)}`;
+  });
+
+  el.dmThreadsList?.addEventListener("click", (e) => {
+    const row = e.target.closest("[data-dm-peer]");
+    if (!row) return;
+    window.location.hash = `#/dm/${encodeURIComponent(row.dataset.dmPeer)}`;
+  });
+
+  el.dmComposeForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.activeDmHandle) return;
+    const text = el.dmInput.value.trim();
+    if (!text) return;
+    el.dmInput.value = "";
+    try {
+      await api(`/api/dm/messages/${encodeURIComponent(state.activeDmHandle)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      await loadDmConversation(state.activeDmHandle);
+    } catch (err) {
+      el.dmInput.value = text;
+      toast(err.message);
+    }
+  });
+
+  setInterval(() => {
+    if (state.account) refreshBadges();
+  }, 20000);
+
   document.addEventListener("keydown", (e) => {
     const typing = ["input", "textarea", "select"].includes((e.target.tagName || "").toLowerCase());
     if (e.key === "Escape") {
@@ -1705,6 +1977,7 @@
       el.authModal.hidden = true;
       el.acctModal.hidden = true;
       el.editProfileModal.hidden = true;
+      if (el.notifModal) el.notifModal.hidden = true;
       return;
     }
     if (typing) return;
