@@ -432,11 +432,21 @@
     if (typeof syncMiniPlayer === "function") syncMiniPlayer();
   }
 
+  function navigate(to, replace = false) {
+    const clean = to.startsWith("#") ? (to.slice(1) || "/") : (to.startsWith("/") ? to : `/${to}`);
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (current !== clean || window.location.hash) {
+      history[replace ? "replaceState" : "pushState"](null, "", clean);
+    }
+    handleHash();
+  }
+
   function handleHash() {
     const rawHash = window.location.hash || "";
-    const h = rawHash && rawHash !== "#"
-      ? rawHash
-      : `#${window.location.pathname}${window.location.search}`;
+    if (rawHash.startsWith("#/")) {
+      history.replaceState(null, "", rawHash.slice(1) || "/");
+    }
+    const h = `#${window.location.pathname}${window.location.search}`;
     const projMatch = h.match(/^#\/p\/([a-zA-Z0-9_-]+)(?:[?&]key=([a-zA-Z0-9_-]+))?/);
     const profMatch = h.match(/^#\/u\/([^/?#]+)/);
     const dmMatch = h.match(/^#\/dm(?:\/([^/?#]+))?/);
@@ -472,7 +482,21 @@
       fetchGallery();
     }
   }
+  window.addEventListener("popstate", handleHash);
   window.addEventListener("hashchange", handleHash);
+  document.addEventListener("click", (e) => {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    const a = e.target.closest("a[href]");
+    if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
+    const href = a.getAttribute("href") || "";
+    if (href.startsWith("#/")) {
+      e.preventDefault();
+      navigate(href);
+    } else if (href.startsWith("/") && !href.startsWith("//") && !href.startsWith("/api/") && !href.startsWith("/uploads/")) {
+      e.preventDefault();
+      navigate(href);
+    }
+  });
 
   function projectCardHtml(p) {
     const ownerHandle = p.owner || p.artist || "you";
@@ -1133,7 +1157,7 @@
     syncPipWindow();
     if (!show) return;
 
-    el.miniTrackLink.href = `#/p/${encodeURIComponent(pp.id)}`;
+    el.miniTrackLink.href = `/p/${encodeURIComponent(pp.id)}`;
     el.miniTitle.textContent = pt.title || "Untitled";
     el.miniSub.textContent = `${pp.title} · ${pp.artist || pp.owner}`;
     if (pp.cover?.url) {
@@ -1274,7 +1298,7 @@
         if (!window.confirm("Delete this project?")) return;
         await api(`/api/projects/${p.id}?user=${encodeURIComponent(state.user)}`, { method: "DELETE" });
         toast("Project deleted");
-        window.location.hash = "#/";
+        navigate("#/");
       } else if (a === "add-track") openTrackModal("track");
       else if (a === "add-ver") openTrackModal("version", activeTrack()?.id);
       else if (a === "move-up" || a === "move-down") {
@@ -1405,7 +1429,7 @@
         : await api("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       el.projectModal.hidden = true;
       toast(state.editingProjectId ? "Project updated" : "Project created");
-      window.location.hash = `#/p/${res.project.id}`;
+      navigate(`#/p/${res.project.id}`);
       if (state.editingProjectId) { state.activeProject = res.project; renderProject(); }
     } catch (err) { el.pmError.hidden = false; el.pmError.textContent = err.message; }
   });
@@ -1803,25 +1827,25 @@
       else if (act.dataset.profAction === "settings") openAccountSettingsModal();
       else if (act.dataset.profAction === "new-project") openProjectModal();
       else if (act.dataset.profAction === "share") {
-        const url = `${window.location.origin}${window.location.pathname}#/u/${encodeURIComponent(state.activeProfileHandle || state.user)}`;
+        const url = `${window.location.origin}/u/${encodeURIComponent(state.activeProfileHandle || state.user)}`;
         if (await copyText(url)) toast("Profile link copied");
         else window.prompt("Copy this link:", url);
       }
       return;
     }
     const pinned = e.target.closest("[data-open-pid]");
-    if (pinned) { window.location.hash = `#/p/${pinned.dataset.openPid}`; return; }
+    if (pinned) { navigate(`#/p/${pinned.dataset.openPid}`); return; }
     const card = e.target.closest(".project-card");
-    if (card) window.location.hash = `#/p/${card.dataset.pid}`;
+    if (card) navigate(`#/p/${card.dataset.pid}`);
   });
 
   el.profileContent.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
     if (e.target.closest("a, button")) return;
     const pinned = e.target.closest("[data-open-pid]");
-    if (pinned) { e.preventDefault(); window.location.hash = `#/p/${pinned.dataset.openPid}`; return; }
+    if (pinned) { e.preventDefault(); navigate(`#/p/${pinned.dataset.openPid}`); return; }
     const card = e.target.closest(".project-card");
-    if (card) { e.preventDefault(); window.location.hash = `#/p/${card.dataset.pid}`; }
+    if (card) { e.preventDefault(); navigate(`#/p/${card.dataset.pid}`); }
   });
 
   // Top controls
@@ -1834,18 +1858,18 @@
   el.projectGrid.addEventListener("click", (e) => {
     if (e.target.closest(".profile-link")) return;
     const c = e.target.closest(".ledger-row, .project-card");
-    if (c) window.location.hash = `#/p/${c.dataset.pid}`;
+    if (c) navigate(`#/p/${c.dataset.pid}`);
   });
   el.projectGrid.addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && !e.target.closest("a, button")) {
       const c = e.target.closest(".ledger-row, .project-card");
-      if (c) { e.preventDefault(); window.location.hash = `#/p/${c.dataset.pid}`; }
+      if (c) { e.preventDefault(); navigate(`#/p/${c.dataset.pid}`); }
     }
   });
   el.newProjectBtn.addEventListener("click", () => openProjectModal());
   el.emptyNewBtn.addEventListener("click", () => {
     if ((state.view === "mine" || state.view === "following") && !state.account) openAuthModal("login");
-    else if (state.view === "following") window.location.hash = "#/members";
+    else if (state.view === "following") navigate("#/members");
     else openProjectModal();
   });
   el.themeToggle.addEventListener("click", () => applyTheme(state.theme === "dark" ? "light" : "dark"));
@@ -1854,7 +1878,7 @@
   el.profClose.addEventListener("click", () => { el.profileModal.hidden = true; });
   el.profViewBtn.addEventListener("click", () => {
     el.profileModal.hidden = true;
-    window.location.hash = `#/u/${encodeURIComponent(state.user)}`;
+    navigate(`#/u/${encodeURIComponent(state.user)}`);
   });
   el.profEditBtn.addEventListener("click", () => {
     el.profileModal.hidden = true;
@@ -2033,7 +2057,7 @@
       setAuthSession(null, null);
       el.acctModal.hidden = true;
       toast("Account deleted");
-      window.location.hash = "#/";
+      navigate("#/");
       handleHash();
     } catch (err) {
       el.acctDelError.hidden = false;
@@ -2204,7 +2228,7 @@
       syncBadgesUI();
     } catch {}
     el.notifModal.hidden = true;
-    window.location.hash = link;
+    navigate(link);
   });
 
   function renderDmThreads() {
@@ -2275,7 +2299,7 @@
 
   async function openDmView(peerHandle = null) {
     if (!requireSignedIn("Sign in to use Direct Messages.")) {
-      window.location.hash = "#/";
+      navigate("#/");
       return;
     }
     if (state.dmTimer) { clearInterval(state.dmTimer); state.dmTimer = null; }
@@ -2301,13 +2325,13 @@
     const h = el.dmNewHandle.value.trim().replace(/^@+/, "");
     if (!h) return;
     el.dmNewHandle.value = "";
-    window.location.hash = `#/dm/${encodeURIComponent(h)}`;
+    navigate(`#/dm/${encodeURIComponent(h)}`);
   });
 
   el.dmThreadsList?.addEventListener("click", (e) => {
     const row = e.target.closest("[data-dm-peer]");
     if (!row) return;
-    window.location.hash = `#/dm/${encodeURIComponent(row.dataset.dmPeer)}`;
+    navigate(`#/dm/${encodeURIComponent(row.dataset.dmPeer)}`);
   });
 
   el.dmComposeForm?.addEventListener("submit", async (e) => {
@@ -2410,12 +2434,12 @@
   el.heroFeature?.addEventListener("click", (e) => {
     if (e.target.closest(".profile-link")) return;
     const frame = e.target.closest("[data-open-pid]");
-    if (frame) window.location.hash = `#/p/${frame.dataset.openPid}`;
+    if (frame) navigate(`#/p/${frame.dataset.openPid}`);
   });
   el.heroFeature?.addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && !e.target.closest("a, button")) {
       const frame = e.target.closest("[data-open-pid]");
-      if (frame) { e.preventDefault(); window.location.hash = `#/p/${frame.dataset.openPid}`; }
+      if (frame) { e.preventDefault(); navigate(`#/p/${frame.dataset.openPid}`); }
     }
   });
 
