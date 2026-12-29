@@ -1839,9 +1839,40 @@ main:not([hidden]) .reveal {
   gap: 6px;
 }
 
+.vol-range,
+.avatar-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-border-strong);
+  outline: none;
+  cursor: pointer;
+}
+
 .vol-range {
-  width: 74px;
-  accent-color: var(--color-accent);
+  width: 72px;
+}
+
+.vol-range::-webkit-slider-thumb,
+.avatar-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--color-ink);
+  border: 2px solid var(--color-surface);
+  cursor: pointer;
+}
+
+.vol-range::-moz-range-thumb,
+.avatar-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--color-ink);
+  border: 2px solid var(--color-surface);
   cursor: pointer;
 }
 
@@ -1856,7 +1887,7 @@ main:not([hidden]) .reveal {
   bottom: 0;
   z-index: 45;
   background: var(--color-surface);
-  border-top: 1px solid var(--color-ink);
+  border-top: 1px solid var(--color-border-strong);
 }
 
 .mini-progress-wrap {
@@ -1894,6 +1925,8 @@ main:not([hidden]) .reveal {
 .mini-cover {
   width: 36px;
   height: 36px;
+  max-width: 36px;
+  max-height: 36px;
   flex-shrink: 0;
   border-radius: 3px;
   background: var(--color-surface-subtle);
@@ -1910,6 +1943,7 @@ main:not([hidden]) .reveal {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
 }
 
 .mini-meta {
@@ -1920,7 +1954,7 @@ main:not([hidden]) .reveal {
 }
 
 .mini-title {
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -1928,7 +1962,7 @@ main:not([hidden]) .reveal {
 }
 
 .mini-sub {
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   color: var(--color-ink-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1939,6 +1973,7 @@ main:not([hidden]) .reveal {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .mini-play {
@@ -1950,6 +1985,7 @@ main:not([hidden]) .reveal {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 body.has-mini-player {
@@ -1959,9 +1995,28 @@ body.has-mini-player {
 @media (max-width: 640px) {
   .mini-player-inner {
     padding: 8px 12px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     gap: 8px;
   }
-  .mini-time {
+  .mini-cover {
+    width: 32px;
+    height: 32px;
+    max-width: 32px;
+    max-height: 32px;
+  }
+  .mini-time,
+  #mini-shuffle {
     display: none;
+  }
+  .mini-controls {
+    gap: 2px;
+  }
+  .mini-controls .icon-btn {
+    width: 28px;
+    height: 28px;
+  }
+  .mini-play {
+    width: 30px;
+    height: 30px;
   }
 }
