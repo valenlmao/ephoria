@@ -753,12 +753,19 @@
     const pct = dur > 0 ? cur / dur : 0;
 
     const peaks = ver?.peaks || Array.from({ length: 64 }, (_, i) => 0.35 + 0.5 * Math.abs(Math.sin(i * 0.4)));
-    const pinsHtml = ver && dur > 0
-      ? (tr.comments || [])
-          .filter((c) => c.timestamp !== null && c.timestamp !== undefined)
-          .map((c) => `<button type="button" class="wave-pin" style="left:${Math.min(99, Math.max(1, (c.timestamp / dur) * 100))}%" title="${esc(c.author)} @ ${fmtTime(c.timestamp)}: ${esc(c.body)}" data-action="jump" data-sec="${c.timestamp}"></button>`)
-          .join("")
-      : "";
+    const buildWavePins = (track, duration) => {
+      if (!duration || duration <= 0) return "";
+      return (track?.comments || [])
+        .filter((c) => c.timestamp !== null && c.timestamp !== undefined)
+        .map((c) => {
+          const leftPct = Math.min(99, Math.max(1, (c.timestamp / duration) * 100));
+          const alignCls = leftPct < 16 ? " is-left" : leftPct > 84 ? " is-right" : "";
+          const snippet = String(c.body || "").slice(0, 120) + (String(c.body || "").length > 120 ? "…" : "");
+          return `<button type="button" class="wave-pin${alignCls}" style="left:${leftPct.toFixed(2)}%" data-action="jump" data-sec="${c.timestamp}" data-cid="${esc(c.id || "")}" aria-label="${esc(c.author)} at ${fmtTime(c.timestamp)}: ${esc(snippet)}"><span class="wave-pin-pop"><strong>@${esc(c.author)} · ${fmtTime(c.timestamp)}</strong>${esc(snippet)}</span></button>`;
+        })
+        .join("");
+    };
+    const pinsHtml = ver && dur > 0 ? buildWavePins(tr, dur) : "";
 
     const deckHtml = tr && ver
       ? `<section class="player-deck">
@@ -862,7 +869,7 @@
              <div class="comment-list">
                ${(tr.comments || []).map((c) => {
                  const canDel = c.author.toLowerCase() === state.user.toLowerCase() || isOwner;
-                 return `<div class="comment-row">
+                 return `<div class="comment-row" data-cid="${esc(c.id || "")}">
                    <div class="comment-meta">
                      <a href="#/u/${encodeURIComponent(c.author)}" class="comment-author profile-link">${esc(c.author)}</a>
                      ${c.timestamp !== null && c.timestamp !== undefined ? `<button type="button" class="ts-btn" data-action="jump" data-sec="${c.timestamp}">@${fmtTime(c.timestamp)}</button>` : ""}
@@ -1211,6 +1218,10 @@
     if (timeEl) timeEl.textContent = `${fmtTime(cur)} / ${fmtTime(dur)}`;
     const bars = $$("#main-wave .wave-bar");
     bars.forEach((b, i) => b.classList.toggle("played", i / bars.length <= pct));
+    $$(".wave-pins .wave-pin").forEach((pin) => {
+      const sec = Number(pin.dataset.sec);
+      pin.classList.toggle("is-active", same && Number.isFinite(sec) && Math.abs(cur - sec) <= 1.5);
+    });
     const playBtn = $("#deck-play");
     if (playBtn) {
       playBtn.innerHTML = state.isPlaying && same
@@ -1225,7 +1236,20 @@
   el.audio.addEventListener("play", () => { state.isPlaying = true; syncPlayerUI(); });
   el.audio.addEventListener("pause", () => { state.isPlaying = false; syncPlayerUI(); });
   el.audio.addEventListener("timeupdate", syncPlayerUI);
-  el.audio.addEventListener("loadedmetadata", syncPlayerUI);
+  el.audio.addEventListener("loadedmetadata", () => {
+    const tr = activeTrack();
+    const ver = activeVersion(tr);
+    const same = ver && state.playingSrcUrl === ver.url;
+    if (same && ver && !ver.duration && Number.isFinite(el.audio.duration) && el.audio.duration > 0) {
+      ver.duration = Math.round(el.audio.duration);
+      const pinsWrap = $(".wave-pins");
+      if (pinsWrap && !pinsWrap.children.length && (tr.comments || []).some((c) => c.timestamp !== null && c.timestamp !== undefined)) {
+        renderProject();
+        return;
+      }
+    }
+    syncPlayerUI();
+  });
   el.audio.addEventListener("ended", () => {
     if (state.loop) { el.audio.currentTime = 0; el.audio.play().catch(() => {}); return; }
     stepTrack(1, true);
@@ -1289,7 +1313,18 @@
       } else if (a === "toggle-mute") {
         applyVolume(state.volume || 1, !state.muted);
       }
-      else if (a === "jump") { const tr = activeTrack(); if (tr) loadTrackAudio(tr, true, Number(act.dataset.sec)); }
+      else if (a === "jump") {
+        const tr = activeTrack();
+        if (tr) loadTrackAudio(tr, true, Number(act.dataset.sec));
+        if (act.dataset.cid) {
+          const row = $(`.comment-row[data-cid="${CSS.escape(act.dataset.cid)}"]`);
+          if (row) {
+            row.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            row.classList.add("is-flash");
+            setTimeout(() => row.classList.remove("is-flash"), 1400);
+          }
+        }
+      }
       else if (a === "switch-ver" || a === "ab-toggle") {
         const tr = activeTrack();
         if (!tr) return;
