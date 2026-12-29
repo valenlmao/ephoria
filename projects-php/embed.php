@@ -108,6 +108,34 @@ $replacements = [
     '/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i' => '<meta name="twitter:description" content="' . eph_esc($desc) . '" />',
 ];
 
+$censorWords = [
+    'fuck', 'fucker', 'fucking', 'motherfucker', 'shit', 'bullshit', 'shitty',
+    'bitch', 'bitches', 'asshole', 'bastard', 'cunt', 'dick', 'cock', 'pussy',
+    'whore', 'slut', 'fag', 'faggot', 'nigger', 'nigga', 'retard', 'retarded', 'kys',
+    'anjing', 'bangsat', 'bajingan', 'kontol', 'memek', 'jembut', 'ngentot',
+    'pepek', 'lonte', 'perek', 'pelacur', 'goblok', 'goblog', 'tolol',
+    'keparat', 'jancok', 'jancuk', 'kimak', 'pukimak', 'pantek', 'asu',
+];
+$censorRe = '/\b(' . implode('|', array_map(static fn($w) => preg_quote($w, '/'), $censorWords)) . ')(?:s|es|ed|ing|er|ers|nya|an)?\b/iu';
+$censorFn = static fn(string $s): string => preg_replace_callback($censorRe, static function (array $m): string {
+    $w = $m[0];
+    $len = function_exists('mb_strlen') ? mb_strlen($w, 'UTF-8') : strlen($w);
+    if ($len <= 2) return str_repeat('*', $len);
+    $first = function_exists('mb_substr') ? mb_substr($w, 0, 1, 'UTF-8') : substr($w, 0, 1);
+    return $first . str_repeat('*', $len - 1);
+}, $s) ?? $s;
+$title = $censorFn($title);
+$desc = $censorFn($desc);
+$replacements = [
+    '/<title>.*?<\/title>/is' => '<title>' . eph_esc($title) . '</title>',
+    '/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i' => '<meta name="description" content="' . eph_esc($desc) . '" />',
+    '/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i' => '<meta property="og:title" content="' . eph_esc($title) . '" />',
+    '/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i' => '<meta property="og:description" content="' . eph_esc($desc) . '" />',
+    '/<meta\s+name="twitter:card"\s+content="[^"]*"\s*\/?>/i' => '<meta name="twitter:card" content="' . eph_esc($card) . '" />',
+    '/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i' => '<meta name="twitter:title" content="' . eph_esc($title) . '" />',
+    '/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i' => '<meta name="twitter:description" content="' . eph_esc($desc) . '" />',
+];
+
 foreach ($replacements as $pattern => $rep) {
     $html = preg_replace($pattern, $rep, $html, 1) ?? $html;
 }

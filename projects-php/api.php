@@ -637,6 +637,26 @@ function is_contributor(array $project, string $userLower): bool {
 }
 
 function summarize_project(array $project): array {
+    $project['title'] = censor_text((string)($project['title'] ?? ''));
+    $project['artist'] = censor_text((string)($project['artist'] ?? ''));
+    $project['notes'] = censor_text((string)($project['notes'] ?? ''));
+    $project['genre'] = censor_text((string)($project['genre'] ?? ''));
+    if (is_array($project['tracks'] ?? null)) {
+        foreach ($project['tracks'] as &$tr) {
+            if (!is_array($tr)) continue;
+            $tr['title'] = censor_text((string)($tr['title'] ?? ''));
+            if (isset($tr['notes'])) $tr['notes'] = censor_text((string)$tr['notes']);
+            if (is_array($tr['comments'] ?? null)) {
+                foreach ($tr['comments'] as &$cm) {
+                    if (!is_array($cm)) continue;
+                    if (isset($cm['body'])) $cm['body'] = censor_text((string)$cm['body']);
+                    if (isset($cm['text'])) $cm['text'] = censor_text((string)$cm['text']);
+                }
+                unset($cm);
+            }
+        }
+        unset($tr);
+    }
     $project['contributors'] = is_array($project['contributors'] ?? null) ? $project['contributors'] : [];
     $project['trackCount'] = count($project['tracks'] ?? []);
     $project['totalDuration'] = total_duration($project);
@@ -706,16 +726,22 @@ function build_profile_summary(array $profile, array $allProfiles, array $allPro
         }
     }
     $followersList = array_map('strtolower', $profile['followers'] ?? []);
+    $links = array_map(static function ($lnk) {
+        if (is_array($lnk) && isset($lnk['label'])) {
+            $lnk['label'] = censor_text((string)$lnk['label']);
+        }
+        return $lnk;
+    }, is_array($profile['links'] ?? null) ? $profile['links'] : []);
     return [
         'handle' => $profile['handle'],
-        'displayName' => $profile['displayName'] ?: $profile['handle'],
-        'bio' => $profile['bio'] ?? '',
-        'gear' => $profile['gear'] ?? '',
-        'location' => $profile['location'] ?? '',
+        'displayName' => censor_text((string)($profile['displayName'] ?: $profile['handle'])),
+        'bio' => censor_text((string)($profile['bio'] ?? '')),
+        'gear' => censor_text((string)($profile['gear'] ?? '')),
+        'location' => censor_text((string)($profile['location'] ?? '')),
         'avatar' => $profile['avatar'] ?? null,
         'featuredProjectId' => $profile['featuredProjectId'] ?? null,
         'featuredProject' => $featured,
-        'links' => $profile['links'] ?? [],
+        'links' => $links,
         'followerCount' => count($followersList),
         'followingCount' => count($following),
         'following' => $following,
@@ -1695,6 +1721,11 @@ if ($method === 'GET' && $path === '/api/notifications') {
     $ndb = read_notifications();
     $list = array_values(array_filter($ndb['notifications'], fn($n) => ($n['recipient'] ?? '') === $me));
     $list = array_slice($list, 0, 60);
+    foreach ($list as &$n) {
+        if (isset($n['title'])) $n['title'] = censor_text((string)$n['title']);
+        if (isset($n['body'])) $n['body'] = censor_text((string)$n['body']);
+    }
+    unset($n);
     $unread = count(array_filter($list, fn($n) => empty($n['read'])));
     json_out(200, ['notifications' => $list, 'unreadCount' => $unread]);
 }
@@ -1740,9 +1771,9 @@ if ($method === 'GET' && $path === '/api/dm/threads') {
             $p = $profByKey[$peerKey] ?? null;
             $threads[$peerKey] = [
                 'handle' => $p ? $p['handle'] : $peerRaw,
-                'displayName' => $p ? ($p['displayName'] ?: $p['handle']) : $peerRaw,
+                'displayName' => censor_text((string)($p ? ($p['displayName'] ?: $p['handle']) : $peerRaw)),
                 'avatar' => $p['avatar'] ?? null,
-                'lastMessage' => $m['text'],
+                'lastMessage' => censor_text((string)($m['text'] ?? '')),
                 'lastAt' => $m['createdAt'],
                 'unreadCount' => ($prev['unreadCount'] ?? 0) + ($isUnread ? 1 : 0),
             ];
@@ -1780,7 +1811,9 @@ if ($method === 'GET' && preg_match('#^/api/dm/messages/([^/]+)$#', $path, $m)) 
                 $msg['read'] = true;
                 $changed = true;
             }
-            $messages[] = $msg;
+            $copy = $msg;
+            $copy['text'] = censor_text((string)($copy['text'] ?? ''));
+            $messages[] = $copy;
         }
     }
     unset($msg);

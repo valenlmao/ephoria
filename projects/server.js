@@ -545,12 +545,35 @@ function totalDuration(project) {
 }
 
 function summarize(project) {
+  const tracks = Array.isArray(project.tracks)
+    ? project.tracks.map((tr) => ({
+        ...tr,
+        title: censorText(String(tr.title || "")),
+        notes: tr.notes !== undefined ? censorText(String(tr.notes)) : tr.notes,
+        comments: Array.isArray(tr.comments)
+          ? tr.comments.map((cm) => ({
+              ...cm,
+              body: cm.body !== undefined ? censorText(String(cm.body)) : cm.body,
+              text: cm.text !== undefined ? censorText(String(cm.text)) : cm.text,
+            }))
+          : cmOrEmpty(tr.comments),
+      }))
+    : [];
   return {
     ...project,
+    title: censorText(String(project.title || "")),
+    artist: censorText(String(project.artist || "")),
+    notes: censorText(String(project.notes || "")),
+    genre: censorText(String(project.genre || "")),
+    tracks,
     contributors: Array.isArray(project.contributors) ? project.contributors : [],
-    trackCount: (project.tracks || []).length,
+    trackCount: tracks.length,
     totalDuration: totalDuration(project),
   };
+}
+
+function cmOrEmpty(val) {
+  return Array.isArray(val) ? val : [];
 }
 
 function canView(project, user, key) {
@@ -1131,14 +1154,18 @@ function buildProfileSummary(profile, allProfiles, allProjects, viewerRaw) {
     .filter((other) => (other.handle || "").toLowerCase() !== key && Array.isArray(other.followers) && other.followers.includes(key))
     .map((other) => other.handle);
 
+  const links = Array.isArray(profile.links)
+    ? profile.links.map((lnk) => (lnk && typeof lnk === "object" && lnk.label ? { ...lnk, label: censorText(String(lnk.label)) } : lnk))
+    : [];
+
   return {
     handle: profile.handle,
-    displayName: profile.displayName || profile.handle,
-    bio: profile.bio || "",
-    gear: profile.gear || "",
-    location: profile.location || "",
+    displayName: censorText(String(profile.displayName || profile.handle)),
+    bio: censorText(String(profile.bio || "")),
+    gear: censorText(String(profile.gear || "")),
+    location: censorText(String(profile.location || "")),
     avatar: profile.avatar || null,
-    links: profile.links || [],
+    links,
     featuredProjectId: profile.featuredProjectId || null,
     joinedAt: profile.joinedAt,
     followerCount: (profile.followers || []).length,
@@ -1527,7 +1554,12 @@ app.get("/api/notifications", requireAuth, (req, res) => {
   const ndb = readNotifications();
   const list = ndb.notifications
     .filter((n) => n.recipient === me)
-    .slice(0, 60);
+    .slice(0, 60)
+    .map((n) => ({
+      ...n,
+      title: n.title !== undefined ? censorText(String(n.title)) : n.title,
+      body: n.body !== undefined ? censorText(String(n.body)) : n.body,
+    }));
   const unreadCount = list.filter((n) => !n.read).length;
   res.json({ notifications: list, unreadCount });
 });
@@ -1566,9 +1598,9 @@ app.get("/api/dm/threads", requireAuth, (req, res) => {
       const p = profByKey.get(peerKey);
       threadMap.set(peerKey, {
         handle: p?.handle || peerRaw,
-        displayName: p?.displayName || peerRaw,
+        displayName: censorText(String(p?.displayName || peerRaw)),
         avatar: p?.avatar || null,
-        lastMessage: m.text,
+        lastMessage: censorText(String(m.text || "")),
         lastAt: m.createdAt,
         unreadCount: (prev?.unreadCount || 0) + (isUnread ? 1 : 0),
       });
@@ -1599,7 +1631,7 @@ app.get("/api/dm/messages/:handle", requireAuth, (req, res) => {
     const t = String(m.to || "").toLowerCase();
     if ((f === me && t === peerKey) || (f === peerKey && t === me)) {
       if (t === me && !m.read) { m.read = true; changed = true; }
-      messages.push(m);
+      messages.push({ ...m, text: censorText(String(m.text || "")) });
     }
   }
   if (changed) writeMessages(mdb);
