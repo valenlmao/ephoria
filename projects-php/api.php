@@ -1223,18 +1223,23 @@ if ($method === 'POST' && preg_match('#^/api/projects/([^/]+)/tracks/([^/]+)/com
         if (($tr['id'] ?? '') === $tid) { $tIdx = $j; break; }
     }
     if ($tIdx === null) json_out(404, ['error' => 'Track not found.']);
-    $text = sanitize_text($b['text'] ?? '', 600);
-    if ($text === '') json_out(400, ['error' => 'Comment cannot be empty.']);
-    $timeSec = isset($b['timeSec']) && is_numeric($b['timeSec']) ? max(0.0, round((float)$b['timeSec'], 1)) : 0.0;
+    $text = sanitize_text($b['body'] ?? $b['text'] ?? '', 1000);
+    if ($text === '') json_out(400, ['error' => 'Note cannot be empty.']);
+    $rawTs = $b['timestamp'] ?? $b['timeSec'] ?? null;
+    $ts = ($rawTs !== null && $rawTs !== '' && is_numeric($rawTs))
+        ? max(0, min(7200, (int)floor((float)$rawTs)))
+        : null;
     $comment = [
-        'id' => 'cm_' . base_convert((string)time(), 10, 36) . '_' . bin2hex(random_bytes(2)),
+        'id' => 'tc_' . base_convert((string)time(), 10, 36) . '_' . bin2hex(random_bytes(2)),
         'author' => $u['handle'],
-        'timeSec' => $timeSec,
-        'text' => $text,
+        'body' => $text,
+        'timestamp' => $ts,
         'createdAt' => iso_now(),
     ];
+    if (!isset($proj['tracks'][$tIdx]['comments']) || !is_array($proj['tracks'][$tIdx]['comments'])) {
+        $proj['tracks'][$tIdx]['comments'] = [];
+    }
     $proj['tracks'][$tIdx]['comments'][] = $comment;
-    usort($proj['tracks'][$tIdx]['comments'], fn($a, $c) => ($a['timeSec'] <=> $c['timeSec']));
     $proj['updatedAt'] = iso_now();
     write_db($db);
     add_notification((string)$proj['owner'], $u['handle'], 'comment', '@' . $u['handle'] . ' left a note on ' . ($proj['tracks'][$tIdx]['title'] ?? 'track'), $text, '#/p/' . $proj['id']);
