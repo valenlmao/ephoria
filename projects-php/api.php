@@ -94,12 +94,37 @@ function write_json_atomic(string $filePath, array $data): void {
     }
 }
 
+function censor_text(string $text): string {
+    if ($text === '') return '';
+    static $pattern = null;
+    if ($pattern === null) {
+        $words = [
+            'fuck', 'fucker', 'fucking', 'motherfucker', 'shit', 'bullshit', 'shitty',
+            'bitch', 'bitches', 'asshole', 'bastard', 'cunt', 'dick', 'cock', 'pussy',
+            'whore', 'slut', 'fag', 'faggot', 'nigger', 'nigga', 'retard', 'retarded', 'kys',
+            'anjing', 'bangsat', 'bajingan', 'kontol', 'memek', 'jembut', 'ngentot',
+            'pepek', 'lonte', 'perek', 'pelacur', 'goblok', 'goblog', 'tolol',
+            'keparat', 'jancok', 'jancuk', 'kimak', 'pukimak', 'pantek', 'asu',
+        ];
+        $escaped = array_map(static fn($w) => preg_quote($w, '/'), $words);
+        $pattern = '/\b(' . implode('|', $escaped) . ')(?:s|es|ed|ing|er|ers|nya|an)?\b/iu';
+    }
+    return preg_replace_callback($pattern, static function (array $m): string {
+        $w = $m[0];
+        $len = function_exists('mb_strlen') ? mb_strlen($w, 'UTF-8') : strlen($w);
+        if ($len <= 2) return str_repeat('*', $len);
+        $first = function_exists('mb_substr') ? mb_substr($w, 0, 1, 'UTF-8') : substr($w, 0, 1);
+        return $first . str_repeat('*', $len - 1);
+    }, $text) ?? $text;
+}
+
 function sanitize_text($val, int $maxLen = 4000): string {
     if (!is_string($val)) return '';
     $trimmed = trim($val);
-    return function_exists('mb_substr')
+    $sliced = function_exists('mb_substr')
         ? mb_substr($trimmed, 0, $maxLen, 'UTF-8')
         : substr($trimmed, 0, $maxLen);
+    return censor_text($sliced);
 }
 
 function sanitize_handle($raw, string $fallback = 'you'): string {

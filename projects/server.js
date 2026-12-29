@@ -253,9 +253,24 @@ const VALID_VISIBILITY = new Set(["public", "unlisted", "private"]);
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
+const CENSOR_WORDS = [
+  "fuck", "fucker", "fucking", "motherfucker", "shit", "bullshit", "shitty",
+  "bitch", "bitches", "asshole", "bastard", "cunt", "dick", "cock", "pussy",
+  "whore", "slut", "fag", "faggot", "nigger", "nigga", "retard", "retarded", "kys",
+  "anjing", "bangsat", "bajingan", "kontol", "memek", "jembut", "ngentot",
+  "pepek", "lonte", "perek", "pelacur", "goblok", "goblog", "tolol",
+  "keparat", "jancok", "jancuk", "kimak", "pukimak", "pantek", "asu",
+];
+const CENSOR_RE = new RegExp(`\\b(${CENSOR_WORDS.join("|")})(?:s|es|ed|ing|er|ers|nya|an)?\\b`, "gi");
+
+function censorText(text) {
+  if (!text) return "";
+  return text.replace(CENSOR_RE, (w) => (w.length <= 2 ? "*".repeat(w.length) : w[0] + "*".repeat(w.length - 1)));
+}
+
 function sanitizeText(val, maxLen = 4000) {
   if (typeof val !== "string") return "";
-  return val.trim().slice(0, maxLen);
+  return censorText(val.trim().slice(0, maxLen));
 }
 
 function sanitizeHandle(raw, fallback = "you") {
