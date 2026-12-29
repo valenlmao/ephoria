@@ -209,6 +209,32 @@
     el.toastRegion.appendChild(n);
     setTimeout(() => n.remove(), 3000);
   }
+  async function copyText(text) {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {}
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "0";
+      ta.style.left = "0";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return Boolean(ok);
+    } catch {
+      return false;
+    }
+  }
   async function api(url, opts = {}) {
     const res = await fetch(url, { credentials: "same-origin", ...opts });
     const data = await res.json().catch(() => ({}));
@@ -813,9 +839,9 @@
         renderProject();
       } else if (a === "share") {
         const suffix = p.visibility === "unlisted" ? `?key=${p.shareKey}` : "";
-        const url = `${window.location.origin}/#/p/${p.id}${suffix}`;
-        try { await navigator.clipboard.writeText(url); toast("Share link copied"); }
-        catch { toast(url); }
+        const url = `${window.location.origin}${window.location.pathname}#/p/${p.id}${suffix}`;
+        if (await copyText(url)) toast("Share link copied");
+        else window.prompt("Copy this link:", url);
       } else if (a === "edit-proj") openProjectModal(p);
       else if (a === "del-proj") {
         if (!window.confirm("Delete this project?")) return;
@@ -1342,9 +1368,9 @@
       else if (act.dataset.profAction === "settings") openAccountSettingsModal();
       else if (act.dataset.profAction === "new-project") openProjectModal();
       else if (act.dataset.profAction === "share") {
-        const url = `${window.location.origin}/#/u/${encodeURIComponent(state.activeProfileHandle || state.user)}`;
-        try { await navigator.clipboard.writeText(url); toast("Profile link copied"); }
-        catch { toast(url); }
+        const url = `${window.location.origin}${window.location.pathname}#/u/${encodeURIComponent(state.activeProfileHandle || state.user)}`;
+        if (await copyText(url)) toast("Profile link copied");
+        else window.prompt("Copy this link:", url);
       }
       return;
     }
