@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Montserrat:wght@200;300;400&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261229d" />
+  <link rel="stylesheet" href="/styles.css?v=20261230a" />
 </head>
 <body>
   <header class="topbar">
@@ -203,6 +203,10 @@
           <div class="dropzone" id="pm-cover-zone">
             <input type="file" id="pm-cover-input" accept=".jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp,image/gif" hidden />
             <div id="pm-cover-empty" class="dz-empty">Drop cover art or click to browse</div>
+            <div class="upload-progress" id="pm-cover-progress" hidden>
+              <div class="upload-progress-meta"><span class="up-label">Uploading…</span><span class="mono-small up-pct">0%</span></div>
+              <div class="upload-progress-track"><div class="upload-progress-fill"></div></div>
+            </div>
             <div id="pm-cover-filled" class="dz-filled" hidden>
               <img id="pm-cover-preview" alt="Cover preview" class="dz-cover-img" />
               <div class="dz-row">
@@ -245,6 +249,10 @@
           <div class="dropzone" id="tm-audio-zone">
             <input type="file" id="tm-audio-input" accept=".mp3,audio/mpeg" hidden />
             <div id="tm-audio-empty" class="dz-empty">Drop .mp3 file or click to browse</div>
+            <div class="upload-progress" id="tm-audio-progress" hidden>
+              <div class="upload-progress-meta"><span class="up-label">Uploading…</span><span class="mono-small up-pct">0%</span></div>
+              <div class="upload-progress-track"><div class="upload-progress-fill"></div></div>
+            </div>
             <div id="tm-audio-filled" class="dz-filled" hidden>
               <div class="dz-row">
                 <span id="tm-audio-name" class="mono-small"></span>
@@ -456,6 +464,10 @@
               <button type="button" class="text-btn" id="ep-avatar-remove" hidden>Remove</button>
             </div>
           </div>
+          <div class="upload-progress" id="ep-avatar-progress" hidden>
+            <div class="upload-progress-meta"><span class="up-label">Uploading…</span><span class="mono-small up-pct">0%</span></div>
+            <div class="upload-progress-track"><div class="upload-progress-fill"></div></div>
+          </div>
           <div class="avatar-editor" id="ep-avatar-adjust" hidden>
             <div class="avatar-stage" id="ep-avatar-stage" title="Drag to reposition · Scroll to zoom">
               <div class="avatar-stage-img" id="ep-avatar-stage-img"></div>
@@ -596,6 +608,6 @@
 
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261230a"></script>
+  <script src="/app.js?v=20261230b"></script>
 </body>
 </html>

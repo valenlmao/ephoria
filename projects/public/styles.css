@@ -1123,6 +1123,42 @@ main:not([hidden]) .reveal {
 .dz-audio { width: 100%; height: 34px; }
 .mono-small { font-family: var(--font-mono); font-size: 0.72rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.upload-progress {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.upload-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--color-ink-secondary);
+}
+.upload-progress-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+.upload-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--color-ink);
+  transition: width 0.12s linear;
+}
+.upload-progress.is-processing .upload-progress-fill {
+  opacity: 0.65;
+  animation: uploadPulse 1s ease-in-out infinite;
+}
+@keyframes uploadPulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
 .links-stack { display: flex; flex-direction: column; gap: 6px; }
 .link-edit-row { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr) 30px; gap: 6px; align-items: center; }
 

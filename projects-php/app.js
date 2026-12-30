@@ -1410,20 +1410,62 @@
     }
   });
 
-  // Upload helper
-  async function uploadFile(file, kind) {
+  // Upload helper (XHR for real upload progress)
+  function setUploadProgress(box, pct, label = "") {
+    if (!box) return;
+    if (pct === null) {
+      box.hidden = true;
+      box.classList.remove("is-processing");
+      return;
+    }
+    box.hidden = false;
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    box.classList.toggle("is-processing", clamped >= 100);
+    const lblEl = $(".up-label", box);
+    const pctEl = $(".up-pct", box);
+    const fillEl = $(".upload-progress-fill", box);
+    if (lblEl) lblEl.textContent = label || (clamped >= 100 ? "Processing…" : "Uploading…");
+    if (pctEl) pctEl.textContent = `${clamped}%`;
+    if (fillEl) fillEl.style.width = `${clamped}%`;
+  }
+
+  function uploadFile(file, kind, onProgress = null) {
     const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase() : "";
     if (kind === "audio") {
-      if (ext !== ".mp3") throw new Error(`Only .mp3 files allowed (got "${ext || "unknown"}"). Link WAVs externally.`);
-      if (file.size > MAX_MP3) throw new Error("Max .mp3 size is 25 MB.");
+      if (ext !== ".mp3") return Promise.reject(new Error(`Only .mp3 files allowed (got "${ext || "unknown"}"). Link WAVs externally.`));
+      if (file.size > MAX_MP3) return Promise.reject(new Error("Max .mp3 size is 25 MB."));
     } else {
-      if (!IMAGE_EXTS.includes(ext)) throw new Error(`Only JPG/PNG/WebP/GIF images allowed (got "${ext || "unknown"}").`);
-      if (file.size > MAX_IMG) throw new Error("Max image size is 5 MB.");
+      if (!IMAGE_EXTS.includes(ext)) return Promise.reject(new Error(`Only JPG/PNG/WebP/GIF images allowed (got "${ext || "unknown"}").`));
+      if (file.size > MAX_IMG) return Promise.reject(new Error("Max image size is 5 MB."));
     }
     const fd = new FormData();
     fd.append(kind, file);
-    const data = await api("/api/upload", { method: "POST", body: fd });
-    return data[kind];
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/upload", true);
+      xhr.withCredentials = true;
+      if (onProgress) {
+        onProgress(0, file.size, 0);
+        xhr.upload.addEventListener("progress", (e) => {
+          if (e.lengthComputable && e.total > 0) {
+            onProgress((e.loaded / e.total) * 100, e.total, e.loaded);
+          }
+        });
+        xhr.upload.addEventListener("load", () => onProgress(100, file.size, file.size));
+      }
+      xhr.addEventListener("load", () => {
+        let data = {};
+        try { data = JSON.parse(xhr.responseText || "{}"); } catch {}
+        if (xhr.status >= 200 && xhr.status < 300 && data[kind]) {
+          resolve(data[kind]);
+        } else {
+          reject(new Error(data.error || `Upload failed (${xhr.status})`));
+        }
+      });
+      xhr.addEventListener("error", () => reject(new Error("Network error during upload.")));
+      xhr.addEventListener("abort", () => reject(new Error("Upload canceled.")));
+      xhr.send(fd);
+    });
   }
 
   // Project Modal
@@ -1471,8 +1513,23 @@
     el.pmCoverInput.value = "";
     if (!f) return;
     el.pmError.hidden = true;
-    try { state.draftCover = await uploadFile(f, "image"); updateCoverPreview(); }
-    catch (err) { el.pmError.hidden = false; el.pmError.textContent = err.message; }
+    const progBox = $("#pm-cover-progress");
+    el.pmCoverEmpty.hidden = true;
+    el.pmSubmit.disabled = true;
+    try {
+      state.draftCover = await uploadFile(f, "image", (pct) => {
+        setUploadProgress(progBox, pct, pct >= 100 ? "Processing…" : `Uploading ${f.name}…`);
+      });
+      setUploadProgress(progBox, null);
+      updateCoverPreview();
+    } catch (err) {
+      setUploadProgress(progBox, null);
+      updateCoverPreview();
+      el.pmError.hidden = false;
+      el.pmError.textContent = err.message;
+    } finally {
+      el.pmSubmit.disabled = false;
+    }
   });
   el.pmForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1582,17 +1639,35 @@
     el.tmAudioInput.value = "";
     if (!f) return;
     el.tmError.hidden = true;
+    const progBox = $("#tm-audio-progress");
+    const submitBtn = $("#tm-submit");
+    el.tmAudioEmpty.hidden = true;
+    if (submitBtn) submitBtn.disabled = true;
     try {
       const [uploaded, analyzed] = await Promise.all([
-        uploadFile(f, "audio"),
+        uploadFile(f, "audio", (pct, total, loaded) => {
+          const mb = (b) => (b / (1024 * 1024)).toFixed(1);
+          const lbl = pct >= 100
+            ? "Processing & saving…"
+            : `Uploading ${mb(loaded)} / ${mb(total)} MB`;
+          setUploadProgress(progBox, pct, lbl);
+        }),
         extractAudioPeaks(f, 64),
       ]);
+      setUploadProgress(progBox, null);
       state.draftAudio = uploaded;
       if (analyzed?.peaks?.length >= 16) state.draftAudio.peaks = analyzed.peaks;
       if (analyzed?.duration > 0 && !state.draftAudio.duration) state.draftAudio.duration = analyzed.duration;
       if (!el.tmName.value.trim()) el.tmName.value = f.name.replace(/\.mp3$/i, "");
       updateAudioPreview();
-    } catch (err) { el.tmError.hidden = false; el.tmError.textContent = err.message; }
+    } catch (err) {
+      setUploadProgress(progBox, null);
+      updateAudioPreview();
+      el.tmError.hidden = false;
+      el.tmError.textContent = err.message;
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
   el.tmForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -2186,13 +2261,21 @@
   async function handleAvatarFile(f) {
     if (!f) return;
     el.epError.hidden = true;
+    const progBox = $("#ep-avatar-progress");
+    el.epSubmit.disabled = true;
     try {
-      const uploaded = await uploadFile(f, "image");
+      const uploaded = await uploadFile(f, "image", (pct) => {
+        setUploadProgress(progBox, pct, pct >= 100 ? "Processing…" : "Uploading avatar…");
+      });
+      setUploadProgress(progBox, null);
       state.draftAvatar = { ...uploaded, scale: 1, posX: 50, posY: 50 };
       updateEpAvatarPreview();
     } catch (err) {
+      setUploadProgress(progBox, null);
       el.epError.hidden = false;
       el.epError.textContent = err.message;
+    } finally {
+      el.epSubmit.disabled = false;
     }
   }
 
