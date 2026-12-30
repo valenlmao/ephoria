@@ -79,14 +79,14 @@ code {
 
 :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
 
-/* Calm entrance motion + reduced motion respect */
+/* Calm opacity fade + reduced motion respect */
 @keyframes settleIn {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 main:not([hidden]) .reveal {
-  animation: settleIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: settleIn 0.16s ease both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -569,10 +569,10 @@ main:not([hidden]) .reveal {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: border-color 0.16s ease, transform 0.16s ease;
+  transition: border-color 0.16s ease;
 }
 
-.project-card:hover .sleeve-box { border-color: var(--color-ink); transform: translateY(-2px); }
+.project-card:hover .sleeve-box { border-color: var(--color-ink); }
 .sleeve-box img { width: 100%; height: 100%; object-fit: contain; display: block; background: var(--color-surface); }
 
 .sleeve-blank {
@@ -843,7 +843,7 @@ main:not([hidden]) .reveal {
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.12s ease, transform 0.12s ease;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
   z-index: 10;
 }
 

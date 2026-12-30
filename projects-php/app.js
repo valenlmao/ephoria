@@ -594,6 +594,7 @@
 
   // Gallery
   async function fetchGallery() {
+    el.projectGrid.setAttribute("aria-busy", "true");
     try {
       const [projData, profData] = await Promise.all([
         api(`/api/projects?view=${state.view}&user=${encodeURIComponent(state.user)}`),
@@ -605,7 +606,16 @@
       renderGallery();
       renderHeroFeature();
       renderHeroIndex();
-    } catch (err) { toast(err.message); }
+    } catch (err) {
+      el.projectGrid.innerHTML = "";
+      $(".empty-title", el.galleryEmpty).textContent = "Cannot load projects";
+      $(".empty-desc", el.galleryEmpty).textContent = err.message || "Check your connection and try again.";
+      el.emptyNewBtn.textContent = "Create project";
+      el.galleryEmpty.hidden = false;
+      toast(err.message);
+    } finally {
+      el.projectGrid.removeAttribute("aria-busy");
+    }
   }
 
   function renderGallery() {
