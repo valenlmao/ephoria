@@ -2661,7 +2661,8 @@
   }, 20000);
 
   document.addEventListener("keydown", (e) => {
-    const typing = ["input", "textarea", "select"].includes((e.target.tagName || "").toLowerCase());
+    const tag = (e.target.tagName || "").toLowerCase();
+    const typing = ["input", "textarea", "select"].includes(tag) || e.target.isContentEditable;
     if (e.key === "Escape") {
       el.projectModal.hidden = true;
       el.trackModal.hidden = true;
@@ -2672,8 +2673,17 @@
       if (el.notifModal) el.notifModal.hidden = true;
       return;
     }
-    if (typing) return;
-    if (e.code === "Space" && (state.playingProject || (state.activeProject && activeTrack()))) {
+    if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+    const hasAudio = Boolean(state.playingProject || (state.activeProject && activeTrack()));
+    const k = e.key.toLowerCase();
+    const seekBy = (delta) => {
+      if (!state.playingSrcUrl) return;
+      const dur = Number.isFinite(el.audio.duration) ? el.audio.duration : 0;
+      const cur = el.audio.currentTime || 0;
+      el.audio.currentTime = Math.max(0, dur > 0 ? Math.min(dur, cur + delta) : cur + delta);
+      syncPlayerUI();
+    };
+    if ((e.code === "Space" || k === "k") && hasAudio) {
       e.preventDefault();
       if (el.audio.paused) {
         if (state.playingSrcUrl) el.audio.play().catch(() => {});
@@ -2681,7 +2691,28 @@
       } else {
         el.audio.pause();
       }
-    } else if (e.key.toLowerCase() === "v" && !e.ctrlKey && !e.metaKey && !e.altKey && !el.viewProject.hidden) {
+    } else if (e.key === "ArrowLeft" && state.playingSrcUrl) {
+      e.preventDefault();
+      seekBy(-5);
+    } else if (e.key === "ArrowRight" && state.playingSrcUrl) {
+      e.preventDefault();
+      seekBy(5);
+    } else if (k === "j" && state.playingSrcUrl) {
+      e.preventDefault();
+      seekBy(-10);
+    } else if (k === "l" && state.playingSrcUrl) {
+      e.preventDefault();
+      seekBy(10);
+    } else if (k === "m" && hasAudio) {
+      e.preventDefault();
+      applyVolume(state.volume || 1, !state.muted);
+    } else if (k === "n" && !el.viewProject.hidden && activeTrack()) {
+      e.preventDefault();
+      state.pinnedTs = Math.floor(el.audio.currentTime || 0);
+      const pinBtn = $("#pin-comment-ts");
+      if (pinBtn) pinBtn.textContent = `Pinned @ ${fmtTime(state.pinnedTs)} ×`;
+      $("#comment-input")?.focus();
+    } else if (k === "v" && !el.viewProject.hidden) {
       const abBtn = $('[data-action="ab-toggle"]');
       if (abBtn) { e.preventDefault(); abBtn.click(); }
     }
