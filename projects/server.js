@@ -510,24 +510,43 @@ function writeMessages(data) {
   writeJsonAtomic(MESSAGES_PATH, data);
 }
 
-function parseContributors(raw, ownerHandle) {
+function parseContributorsWithRoles(raw, ownerHandle) {
   const ownerKey = (ownerHandle || "").toLowerCase();
   const arr = Array.isArray(raw)
     ? raw
     : typeof raw === "string"
-      ? raw.split(/[\s,]+/)
+      ? raw.split(",").map((s) => s.trim())
       : [];
   const out = [];
+  const roles = {};
   const seen = new Set();
   for (const item of arr) {
-    const h = sanitizeHandle(String(item || "").replace(/^@+/, ""), "");
+    const str = String(item || "").trim();
+    if (!str) continue;
+    let handlePart = str;
+    let role = "";
+    const mParen = str.match(/^@?([a-zA-Z0-9._-]{1,32})\s*\(([^)]+)\)\s*$/);
+    const mColon = str.match(/^@?([a-zA-Z0-9._-]{1,32})\s*:\s*(.+)$/);
+    if (mParen) {
+      handlePart = mParen[1];
+      role = sanitizeText(mParen[2], 32);
+    } else if (mColon) {
+      handlePart = mColon[1];
+      role = sanitizeText(mColon[2], 32);
+    }
+    const h = sanitizeHandle(handlePart.replace(/^@+/, ""), "");
     const key = h.toLowerCase();
     if (!h || !HANDLE_RE.test(h) || key === ownerKey || seen.has(key)) continue;
     seen.add(key);
     out.push(h);
+    if (role) roles[key] = role;
     if (out.length >= 12) break;
   }
-  return out;
+  return { contributors: out, roles };
+}
+
+function parseContributors(raw, ownerHandle) {
+  return parseContributorsWithRoles(raw, ownerHandle).contributors;
 }
 
 function isContributor(project, userLower) {
@@ -545,20 +564,40 @@ function totalDuration(project) {
 }
 
 function summarize(project) {
+  let latestVerLabel = "";
+  let latestVerTs = 0;
   const tracks = Array.isArray(project.tracks)
-    ? project.tracks.map((tr) => ({
-        ...tr,
-        title: censorText(String(tr.title || "")),
-        notes: tr.notes !== undefined ? censorText(String(tr.notes)) : tr.notes,
-        comments: Array.isArray(tr.comments)
-          ? tr.comments.map((cm) => ({
-              ...cm,
-              body: cm.body !== undefined ? censorText(String(cm.body)) : cm.body,
-              text: cm.text !== undefined ? censorText(String(cm.text)) : cm.text,
-            }))
-          : cmOrEmpty(tr.comments),
-      }))
+    ? project.tracks.map((tr) => {
+        if (Array.isArray(tr.versions)) {
+          for (const ver of tr.versions) {
+            const ts = ver?.createdAt ? new Date(ver.createdAt).getTime() || 0 : 0;
+            if (ts >= latestVerTs && ver?.label) {
+              latestVerTs = ts;
+              latestVerLabel = censorText(String(ver.label));
+            }
+          }
+        }
+        return {
+          ...tr,
+          title: censorText(String(tr.title || "")),
+          notes: tr.notes !== undefined ? censorText(String(tr.notes)) : tr.notes,
+          comments: Array.isArray(tr.comments)
+            ? tr.comments.map((cm) => ({
+                ...cm,
+                body: cm.body !== undefined ? censorText(String(cm.body)) : cm.body,
+                text: cm.text !== undefined ? censorText(String(cm.text)) : cm.text,
+              }))
+            : cmOrEmpty(tr.comments),
+        };
+      })
     : [];
+  const cleanRoles = {};
+  if (project.contributorRoles && typeof project.contributorRoles === "object") {
+    for (const [k, r] of Object.entries(project.contributorRoles)) {
+      const cr = censorText(String(r || ""));
+      if (cr) cleanRoles[String(k).toLowerCase()] = cr;
+    }
+  }
   return {
     ...project,
     title: censorText(String(project.title || "")),
@@ -567,6 +606,8 @@ function summarize(project) {
     genre: censorText(String(project.genre || "")),
     tracks,
     contributors: Array.isArray(project.contributors) ? project.contributors : [],
+    contributorRoles: cleanRoles,
+    latestVersionLabel: latestVerLabel,
     trackCount: tracks.length,
     totalDuration: totalDuration(project),
   };
@@ -751,12 +792,16 @@ app.get("/api/projects", (req, res) => {
 
   const canListAll = (p) => p.visibility === "public" || (user && ((p.owner || "").toLowerCase() === user || isContributor(p, user)));
   const isMineOrCollab = (p) => user && ((p.owner || "").toLowerCase() === user || isContributor(p, user));
+  const isFollowingProj = (p) => user && p.visibility === "public" && (
+    followedHandles.has((p.owner || "").toLowerCase()) ||
+    (Array.isArray(p.contributors) && p.contributors.some((c) => followedHandles.has(String(c || "").toLowerCase())))
+  );
 
   let list = db.projects.slice();
   if (view === "mine") {
     list = list.filter(isMineOrCollab);
   } else if (view === "following") {
-    list = list.filter((p) => user && p.visibility === "public" && followedHandles.has((p.owner || "").toLowerCase()));
+    list = list.filter(isFollowingProj);
   } else if (view === "public") {
     list = list.filter((p) => p.visibility === "public");
   } else {
@@ -768,7 +813,7 @@ app.get("/api/projects", (req, res) => {
     projects: list.map(summarize),
     counts: {
       all: db.projects.filter(canListAll).length,
-      following: user ? db.projects.filter((p) => p.visibility === "public" && followedHandles.has((p.owner || "").toLowerCase())).length : 0,
+      following: user ? db.projects.filter(isFollowingProj).length : 0,
       mine: db.projects.filter(isMineOrCollab).length,
       public: db.projects.filter((p) => p.visibility === "public").length,
     },
@@ -793,7 +838,9 @@ app.post("/api/projects", requireAuth, (req, res) => {
   const description = sanitizeText(b.description || "", 2000);
   const visibility = VALID_VISIBILITY.has(b.visibility) ? b.visibility : "private";
   const allowDownload = b.allowDownload !== false;
-  const contributors = parseContributors(b.contributors, owner);
+  const parsedContrib = parseContributorsWithRoles(b.contributors, owner);
+  const contributors = parsedContrib.contributors;
+  const contributorRoles = parsedContrib.roles;
 
   const cover = resolveUploadedMedia(b.cover, IMAGE_EXTENSIONS);
 
@@ -804,6 +851,7 @@ app.post("/api/projects", requireAuth, (req, res) => {
     artist,
     owner,
     contributors,
+    contributorRoles,
     description,
     visibility,
     shareKey: makeShareKey(),
@@ -847,11 +895,13 @@ app.patch("/api/projects/:id", requireAuth, (req, res) => {
   const newlyTagged = [];
   if ("contributors" in b) {
     const prevSet = new Set((project.contributors || []).map((c) => String(c).toLowerCase()));
-    const next = parseContributors(b.contributors, project.owner);
+    const parsedContrib = parseContributorsWithRoles(b.contributors, project.owner);
+    const next = parsedContrib.contributors;
     for (const ch of next) {
       if (!prevSet.has(ch.toLowerCase())) newlyTagged.push(ch);
     }
     project.contributors = next;
+    project.contributorRoles = parsedContrib.roles;
   }
   if ("cover" in b) {
     if (b.cover === null) project.cover = null;

@@ -610,22 +610,39 @@ function write_messages(array $data): void {
     write_json_atomic($DATA_DIR . '/messages.json', $data);
 }
 
-function parse_contributors($raw, string $ownerHandle): array {
+function parse_contributors_with_roles($raw, string $ownerHandle): array {
     $ownerKey = strtolower($ownerHandle);
     $arr = is_array($raw)
         ? $raw
-        : (is_string($raw) ? preg_split('/[\s,]+/', $raw) : []);
+        : (is_string($raw) ? array_map('trim', explode(',', $raw)) : []);
     $out = [];
+    $roles = [];
     $seen = [];
     foreach ($arr as $item) {
-        $h = sanitize_handle(ltrim((string)$item, '@'), '');
+        $str = trim((string)$item);
+        if ($str === '') continue;
+        $role = '';
+        $handlePart = $str;
+        if (preg_match('/^@?([a-zA-Z0-9._-]{1,32})\s*\(([^)]+)\)\s*$/u', $str, $m)) {
+            $handlePart = $m[1];
+            $role = sanitize_text($m[2], 32);
+        } elseif (preg_match('/^@?([a-zA-Z0-9._-]{1,32})\s*:\s*(.+)$/u', $str, $m)) {
+            $handlePart = $m[1];
+            $role = sanitize_text($m[2], 32);
+        }
+        $h = sanitize_handle(ltrim($handlePart, '@'), '');
         $key = strtolower($h);
         if ($h === '' || !preg_match(HANDLE_RE, $h) || $key === $ownerKey || isset($seen[$key])) continue;
         $seen[$key] = true;
         $out[] = $h;
+        if ($role !== '') $roles[$key] = $role;
         if (count($out) >= 12) break;
     }
-    return $out;
+    return ['contributors' => $out, 'roles' => $roles];
+}
+
+function parse_contributors($raw, string $ownerHandle): array {
+    return parse_contributors_with_roles($raw, $ownerHandle)['contributors'];
 }
 
 function is_contributor(array $project, string $userLower): bool {
@@ -641,11 +658,23 @@ function summarize_project(array $project): array {
     $project['artist'] = censor_text((string)($project['artist'] ?? ''));
     $project['notes'] = censor_text((string)($project['notes'] ?? ''));
     $project['genre'] = censor_text((string)($project['genre'] ?? ''));
+    $latestVerLabel = '';
+    $latestVerTs = 0;
     if (is_array($project['tracks'] ?? null)) {
         foreach ($project['tracks'] as &$tr) {
             if (!is_array($tr)) continue;
             $tr['title'] = censor_text((string)($tr['title'] ?? ''));
             if (isset($tr['notes'])) $tr['notes'] = censor_text((string)$tr['notes']);
+            if (is_array($tr['versions'] ?? null)) {
+                foreach ($tr['versions'] as $ver) {
+                    if (!is_array($ver)) continue;
+                    $ts = strtotime((string)($ver['createdAt'] ?? '')) ?: 0;
+                    if ($ts >= $latestVerTs && !empty($ver['label'])) {
+                        $latestVerTs = $ts;
+                        $latestVerLabel = censor_text((string)$ver['label']);
+                    }
+                }
+            }
             if (is_array($tr['comments'] ?? null)) {
                 foreach ($tr['comments'] as &$cm) {
                     if (!is_array($cm)) continue;
@@ -657,7 +686,16 @@ function summarize_project(array $project): array {
         }
         unset($tr);
     }
+    $cleanRoles = [];
+    if (is_array($project['contributorRoles'] ?? null)) {
+        foreach ($project['contributorRoles'] as $k => $r) {
+            $cr = censor_text((string)$r);
+            if ($cr !== '') $cleanRoles[strtolower((string)$k)] = $cr;
+        }
+    }
     $project['contributors'] = is_array($project['contributors'] ?? null) ? $project['contributors'] : [];
+    $project['contributorRoles'] = (object)$cleanRoles;
+    $project['latestVersionLabel'] = $latestVerLabel;
     $project['trackCount'] = count($project['tracks'] ?? []);
     $project['totalDuration'] = total_duration($project);
     return $project;
@@ -939,7 +977,13 @@ if ($method === 'GET' && $path === '/api/projects') {
         $isPub = ($p['visibility'] ?? '') === 'public';
         $isCollab = $user !== '' && is_contributor($p, $user);
         $isMine = ($user !== '' && $owner === $user) || $isCollab;
-        $isFol = $user !== '' && $isPub && isset($followed[$owner]);
+        $hasFollowedContrib = false;
+        if ($user !== '' && $isPub && !empty($p['contributors']) && is_array($p['contributors'])) {
+            foreach ($p['contributors'] as $ch) {
+                if (isset($followed[strtolower((string)$ch)])) { $hasFollowedContrib = true; break; }
+            }
+        }
+        $isFol = $user !== '' && $isPub && (isset($followed[$owner]) || $hasFollowedContrib);
         if ($isPub || $isMine) $allCount++;
         if ($isFol) $followingCount++;
         if ($isMine) $mineCount++;
@@ -973,7 +1017,9 @@ if ($method === 'POST' && $path === '/api/projects') {
     $description = sanitize_text($b['description'] ?? '', 2000);
     $vis = in_array($b['visibility'] ?? '', VALID_VISIBILITY, true) ? $b['visibility'] : 'private';
     $allowDl = ($b['allowDownload'] ?? true) !== false;
-    $contributors = parse_contributors($b['contributors'] ?? [], $owner);
+    $parsedContrib = parse_contributors_with_roles($b['contributors'] ?? [], $owner);
+    $contributors = $parsedContrib['contributors'];
+    $contributorRoles = $parsedContrib['roles'];
     $cover = resolve_uploaded_media($b['cover'] ?? null, IMAGE_EXTENSIONS);
 
     $nowIso = iso_now();
@@ -983,6 +1029,7 @@ if ($method === 'POST' && $path === '/api/projects') {
         'artist' => $artist,
         'owner' => $owner,
         'contributors' => $contributors,
+        'contributorRoles' => $contributorRoles,
         'description' => $description,
         'visibility' => $vis,
         'shareKey' => bin2hex(random_bytes(5)),
@@ -1035,11 +1082,13 @@ if (preg_match('#^/api/projects/([^/]+)$#', $path, $m)) {
         $newlyTagged = [];
         if (array_key_exists('contributors', $b)) {
             $prevSet = array_map('strtolower', $proj['contributors'] ?? []);
-            $next = parse_contributors($b['contributors'], (string)$proj['owner']);
+            $parsedContrib = parse_contributors_with_roles($b['contributors'], (string)$proj['owner']);
+            $next = $parsedContrib['contributors'];
             foreach ($next as $ch) {
                 if (!in_array(strtolower($ch), $prevSet, true)) $newlyTagged[] = $ch;
             }
             $proj['contributors'] = $next;
+            $proj['contributorRoles'] = $parsedContrib['roles'];
         }
         if (array_key_exists('cover', $b)) {
             if ($b['cover'] === null) $proj['cover'] = null;

@@ -513,8 +513,21 @@
     </div>`;
   }
 
+  function relTime(iso) {
+    if (!iso) return "";
+    const diff = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+    if (diff < 60) return "just now";
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    if (diff < 604800) return `${Math.floor(diff / 86400)}d ago`;
+    return new Date(iso).toLocaleDateString();
+  }
+
   function projectLedgerRowHtml(p) {
     const ownerHandle = p.owner || p.artist || "you";
+    const isFeed = state.view === "following";
+    const ago = isFeed ? relTime(p.updatedAt || p.createdAt) : "";
+    const verBadge = isFeed && p.latestVersionLabel ? `<span class="feed-badge">${esc(p.latestVersionLabel)}</span>` : "";
     return `<div class="ledger-row" data-pid="${esc(p.id)}" role="button" tabindex="0">
       <div class="ledger-thumb">
         ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title.slice(0, 1))}</span>`}
@@ -523,8 +536,10 @@
         <h3 class="ledger-row-title">${esc(p.title)}</h3>
         <div class="ledger-row-meta">
           <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">@${esc(ownerHandle)}</a>
+          ${ago ? `<span>${esc(ago)}</span>` : ""}
           <span>${p.trackCount} ${p.trackCount === 1 ? "track" : "tracks"}</span>
           ${p.totalDuration ? `<span>${fmtTime(p.totalDuration)}</span>` : ""}
+          ${verBadge}
         </div>
       </div>
       <div class="ledger-end">
@@ -884,7 +899,10 @@
       : "";
 
     const contribsHtml = (p.contributors || []).length
-      ? `<div class="proj-contributors"><span>Contributors:</span>${p.contributors.map((c) => `<a href="#/u/${encodeURIComponent(c)}" class="profile-link">@${esc(c)}</a>`).join("")}</div>`
+      ? `<div class="proj-contributors"><span>Contributors:</span>${p.contributors.map((c) => {
+          const role = p.contributorRoles?.[String(c).toLowerCase()];
+          return `<span class="contrib-pill"><a href="#/u/${encodeURIComponent(c)}" class="profile-link">@${esc(c)}</a>${role ? `<span class="contrib-role">${esc(role)}</span>` : ""}</span>`;
+        }).join("")}</div>`
       : "";
 
     el.projectContent.innerHTML = `
@@ -1492,7 +1510,12 @@
     el.pmName.value = proj?.title || "";
     el.pmArtist.value = proj?.artist || state.user;
     el.pmVis.value = proj?.visibility || "private";
-    if (el.pmContributors) el.pmContributors.value = (proj?.contributors || []).join(", ");
+    if (el.pmContributors) {
+      el.pmContributors.value = (proj?.contributors || []).map((c) => {
+        const r = proj?.contributorRoles?.[String(c).toLowerCase()];
+        return r ? `${c} (${r})` : c;
+      }).join(", ");
+    }
     el.pmDesc.value = proj?.description || "";
     el.pmDl.checked = proj ? proj.allowDownload !== false : true;
     state.draftCover = proj?.cover ? { ...proj.cover } : null;
