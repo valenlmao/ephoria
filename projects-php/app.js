@@ -500,7 +500,7 @@
   });
 
   function projectCardHtml(p) {
-    const ownerHandle = p.owner || p.artist || "you";
+    const ownerHandle = p.owner || p.artist || "unknown";
     return `<div class="project-card" data-pid="${esc(p.id)}" role="button" tabindex="0">
       <div class="sleeve-box">
         ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title)}</span>`}
@@ -524,7 +524,7 @@
   }
 
   function projectLedgerRowHtml(p) {
-    const ownerHandle = p.owner || p.artist || "you";
+    const ownerHandle = p.owner || p.artist || "unknown";
     const isFeed = state.view === "following";
     const ago = isFeed ? relTime(p.updatedAt || p.createdAt) : "";
     const verBadge = isFeed && p.latestVersionLabel ? `<span class="feed-badge">${esc(p.latestVersionLabel)}</span>` : "";
@@ -557,7 +557,7 @@
       el.heroFeature.innerHTML = "";
       return;
     }
-    const ownerHandle = featured.owner || featured.artist || "you";
+    const ownerHandle = featured.owner || featured.artist || "unknown";
     el.heroFeature.innerHTML = `<div class="feature-frame" data-open-pid="${esc(featured.id)}" role="button" tabindex="0">
       <div class="feature-media">
         ${featured.cover
@@ -632,7 +632,7 @@
         el.emptyNewBtn.textContent = "Browse producers";
       } else {
         $(".empty-title", el.galleryEmpty).textContent = "No projects yet";
-        $(".empty-desc", el.galleryEmpty).textContent = "Create an untitled folder to upload .mp3 demos and share one clean listening link.";
+        $(".empty-desc", el.galleryEmpty).textContent = "Upload .mp3 demos and share a link.";
         el.emptyNewBtn.textContent = "Create project";
       }
       el.galleryEmpty.hidden = false;
@@ -2533,7 +2533,7 @@
   function renderDmMessages(peer) {
     if (!el.dmMessagesList) return;
     if (!peer) {
-      el.dmThreadHead.innerHTML = `<span class="mono-small">Select a conversation or enter a @handle above.</span>`;
+      el.dmThreadHead.innerHTML = `<span class="mono-small">Select a thread or open one by handle above.</span>`;
       el.dmComposeForm.hidden = true;
       el.dmMessagesList.innerHTML = "";
       return;

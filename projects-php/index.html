@@ -50,7 +50,7 @@
         <button type="button" class="btn btn-secondary btn-sm" id="signin-btn">Sign in</button>
         <button type="button" class="profile-btn" id="profile-btn" aria-label="Account menu" hidden>
           <span class="profile-avatar" id="profile-avatar">Y</span>
-          <span class="profile-name" id="profile-name">you</span>
+          <span class="profile-name" id="profile-name"></span>
         </button>
         <button type="button" class="btn btn-primary" id="new-project-btn">New<span class="hide-xs"> project</span></button>
       </div>
@@ -97,7 +97,7 @@
 
       <div class="empty-state" id="gallery-empty" hidden>
         <p class="empty-title">No projects yet</p>
-        <p class="empty-desc">Create an untitled folder to upload .mp3 demos and share one clean listening link.</p>
+        <p class="empty-desc">Upload .mp3 demos and share a link.</p>
         <button type="button" class="btn btn-secondary" id="empty-new-btn">Create project</button>
       </div>
     </section>
@@ -117,7 +117,7 @@
     <section class="gallery-head reveal">
       <div class="gallery-title-wrap">
         <h1 class="page-title">Producers</h1>
-        <p class="page-subtitle">Browse handles, DAW setups, public project pages, and follow who you listen to.</p>
+        <p class="page-subtitle">Browse producers, DAW setups, and public projects.</p>
       </div>
       <div class="members-search-wrap">
         <input type="search" id="members-search" class="input" placeholder="Search handle, name, gear…" aria-label="Search producers" />
@@ -141,10 +141,10 @@
     <section class="gallery-head reveal">
       <div class="gallery-title-wrap">
         <h1 class="page-title">Messages</h1>
-        <p class="page-subtitle">Direct producer-to-producer notes and collaboration chat.</p>
+        <p class="page-subtitle">Direct messages with other producers.</p>
       </div>
       <form id="dm-new-form" class="dm-new-form">
-        <input type="text" id="dm-new-handle" class="input" placeholder="Message @handle…" maxlength="24" aria-label="Producer handle" />
+        <input type="text" id="dm-new-handle" class="input" placeholder="Enter handle…" maxlength="24" aria-label="Producer handle" />
         <button type="submit" class="btn btn-secondary btn-sm">Open</button>
       </form>
     </section>
@@ -159,7 +159,7 @@
 
       <div class="dm-main" id="dm-main">
         <div class="dm-thread-head" id="dm-thread-head">
-          <span class="mono-small">Select a conversation or enter a @handle above.</span>
+          <span class="mono-small">Select a thread or open one by handle above.</span>
         </div>
         <div class="dm-messages-list" id="dm-messages-list"></div>
         <form id="dm-compose-form" class="dm-compose-form" hidden>
@@ -185,7 +185,7 @@
         <div class="two-col">
           <div class="field">
             <label class="field-label" for="pm-artist">Artist / Producer</label>
-            <input type="text" id="pm-artist" class="input" placeholder="your handle" maxlength="60" />
+            <input type="text" id="pm-artist" class="input" placeholder="Artist name" maxlength="60" />
           </div>
           <div class="field">
             <label class="field-label" for="pm-vis">Visibility</label>
@@ -198,11 +198,11 @@
         </div>
         <div class="field">
           <label class="field-label" for="pm-contributors">Tag contributors <span class="optional">(handle or handle (Role), comma-separated)</span></label>
-          <input type="text" id="pm-contributors" class="input" placeholder="kaito (Vocals), nina.wav (Mix)" maxlength="320" />
+          <input type="text" id="pm-contributors" class="input" placeholder="handle (Role), handle (Role)" maxlength="320" />
         </div>
         <div class="field">
           <label class="field-label" for="pm-desc">Notes / Subtitle <span class="optional">(optional)</span></label>
-          <textarea id="pm-desc" class="textarea" rows="3" placeholder="What are you working on? Mix notes, collaborators, release plan…" maxlength="2000"></textarea>
+          <textarea id="pm-desc" class="textarea" rows="3" placeholder="Mix notes, collaborators, or release plan" maxlength="2000"></textarea>
         </div>
         <div class="field">
           <label class="field-label">Cover image <span class="optional">(JPG/PNG/WebP/GIF, max 5 MB)</span></label>
@@ -271,7 +271,7 @@
         <div id="tm-meta-fields">
           <div class="field">
             <label class="field-label" for="tm-name">Track title</label>
-            <input type="text" id="tm-name" class="input" placeholder="e.g. Late Transit (Rough)" maxlength="100" />
+            <input type="text" id="tm-name" class="input" placeholder="Track title" maxlength="100" />
           </div>
           <div class="two-col">
             <div class="field">
@@ -338,7 +338,7 @@
         <form id="login-form" class="links-stack">
           <div class="field">
             <label class="field-label" for="login-id">Handle or email</label>
-            <input type="text" id="login-id" class="input" autocomplete="username" placeholder="you or you@ephoria.local" required />
+            <input type="text" id="login-id" class="input" autocomplete="username" placeholder="Handle or email" required />
           </div>
           <div class="field">
             <label class="field-label" for="login-pw">Password</label>
@@ -354,15 +354,15 @@
         <form id="register-form" class="links-stack" hidden>
           <div class="field">
             <label class="field-label" for="reg-handle">Handle</label>
-            <input type="text" id="reg-handle" class="input" autocomplete="username" placeholder="studio.wav" minlength="3" maxlength="24" required />
+            <input type="text" id="reg-handle" class="input" autocomplete="username" placeholder="Choose a handle" minlength="3" maxlength="24" required />
           </div>
           <div class="field">
             <label class="field-label" for="reg-email">Email</label>
-            <input type="email" id="reg-email" class="input" autocomplete="email" placeholder="you@example.com" required />
+            <input type="email" id="reg-email" class="input" autocomplete="email" placeholder="Email address" required />
           </div>
           <div class="field">
             <label class="field-label" for="reg-display">Display name <span class="optional">(optional)</span></label>
-            <input type="text" id="reg-display" class="input" maxlength="60" placeholder="Your producer name" />
+            <input type="text" id="reg-display" class="input" maxlength="60" placeholder="Display name" />
           </div>
           <div class="field">
             <label class="field-label" for="reg-pw">Password <span class="optional">(min 8 chars)</span></label>
@@ -498,16 +498,16 @@
         <div class="two-col">
           <div class="field">
             <label class="field-label" for="ep-display">Display name</label>
-            <input type="text" id="ep-display" class="input" placeholder="Your producer name" maxlength="60" />
+            <input type="text" id="ep-display" class="input" placeholder="Display name" maxlength="60" />
           </div>
           <div class="field">
             <label class="field-label" for="ep-location">Location <span class="optional">(optional)</span></label>
-            <input type="text" id="ep-location" class="input" placeholder="Jakarta, Tokyo…" maxlength="60" />
+            <input type="text" id="ep-location" class="input" placeholder="City or country" maxlength="60" />
           </div>
         </div>
         <div class="field">
           <label class="field-label" for="ep-bio">Bio <span class="optional">(optional)</span></label>
-          <textarea id="ep-bio" class="textarea" rows="3" placeholder="What do you make? Sounds, genres, collaboration notes…" maxlength="500"></textarea>
+          <textarea id="ep-bio" class="textarea" rows="3" placeholder="Sounds, genres, or what you're working on" maxlength="500"></textarea>
         </div>
         <div class="two-col">
           <div class="field">
@@ -614,6 +614,6 @@
 
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261230f"></script>
+  <script src="/app.js?v=20261230g"></script>
 </body>
 </html>
