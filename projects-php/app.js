@@ -1539,13 +1539,57 @@
       state.draftAudio.duration = Number(el.tmAudioPreview.duration.toFixed(2));
     }
   });
+  async function extractAudioPeaks(file, count = 64) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx || !file) return null;
+    let ctx = null;
+    try {
+      ctx = new AudioCtx();
+      const buf = await file.arrayBuffer();
+      const audioBuf = await ctx.decodeAudioData(buf.slice(0));
+      const chCount = audioBuf.numberOfChannels || 1;
+      const totalSamples = audioBuf.length || 0;
+      if (!totalSamples) return null;
+      const blockSize = Math.max(1, Math.floor(totalSamples / count));
+      const raw = [];
+      for (let i = 0; i < count; i++) {
+        const start = i * blockSize;
+        const end = Math.min(totalSamples, start + blockSize);
+        let peak = 0;
+        const step = Math.max(1, Math.floor((end - start) / 256));
+        for (let c = 0; c < chCount; c++) {
+          const data = audioBuf.getChannelData(c);
+          for (let j = start; j < end; j += step) {
+            const v = Math.abs(data[j]);
+            if (v > peak) peak = v;
+          }
+        }
+        raw.push(peak);
+      }
+      const maxPeak = Math.max(0.01, ...raw);
+      const peaks = raw.map((v) => Number(Math.max(0.12, Math.min(1, v / maxPeak)).toFixed(3)));
+      const duration = Number.isFinite(audioBuf.duration) ? Number(audioBuf.duration.toFixed(2)) : 0;
+      return { peaks, duration };
+    } catch {
+      return null;
+    } finally {
+      try { await ctx?.close(); } catch {}
+    }
+  }
+
   el.tmAudioInput.addEventListener("change", async () => {
     const f = el.tmAudioInput.files?.[0];
     el.tmAudioInput.value = "";
     if (!f) return;
     el.tmError.hidden = true;
     try {
-      state.draftAudio = await uploadFile(f, "audio");
+      const [uploaded, analyzed] = await Promise.all([
+        uploadFile(f, "audio"),
+        extractAudioPeaks(f, 64),
+      ]);
+      state.draftAudio = uploaded;
+      if (analyzed?.peaks?.length >= 16) state.draftAudio.peaks = analyzed.peaks;
+      if (analyzed?.duration > 0 && !state.draftAudio.duration) state.draftAudio.duration = analyzed.duration;
       if (!el.tmName.value.trim()) el.tmName.value = f.name.replace(/\.mp3$/i, "");
       updateAudioPreview();
     } catch (err) { el.tmError.hidden = false; el.tmError.textContent = err.message; }

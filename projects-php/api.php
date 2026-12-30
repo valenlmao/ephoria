@@ -1129,8 +1129,10 @@ if ($method === 'POST' && preg_match('#^/api/projects/([^/]+)/tracks$#', $path, 
     $vId = 'v_' . base_convert((string)time(), 10, 36) . '_' . bin2hex(random_bytes(2));
     $dur = isset($b['audio']['duration']) && is_numeric($b['audio']['duration']) && (float)$b['audio']['duration'] > 0
         ? (float)$b['audio']['duration'] : null;
-    $peaks = isset($b['audio']['peaks']) && is_array($b['audio']['peaks']) && count($b['audio']['peaks']) >= 16
-        ? $b['audio']['peaks'] : generate_peaks($fn);
+    $rawPeaks = $b['audio']['peaks'] ?? null;
+    $peaks = is_array($rawPeaks) && count($rawPeaks) >= 16
+        ? array_values(array_map(static fn($v) => round(max(0.08, min(1.0, (float)$v)), 3), array_slice($rawPeaks, 0, 128)))
+        : generate_peaks($fn);
 
     $track = [
         'id' => 'tr_' . base_convert((string)time(), 10, 36) . '_' . bin2hex(random_bytes(2)),
@@ -1185,8 +1187,10 @@ if ($method === 'POST' && preg_match('#^/api/projects/([^/]+)/tracks/([^/]+)/ver
     $nextNum = count($proj['tracks'][$tIdx]['versions'] ?? []) + 1;
     $dur = isset($b['audio']['duration']) && is_numeric($b['audio']['duration']) && (float)$b['audio']['duration'] > 0
         ? (float)$b['audio']['duration'] : null;
-    $peaks = isset($b['audio']['peaks']) && is_array($b['audio']['peaks']) && count($b['audio']['peaks']) >= 16
-        ? $b['audio']['peaks'] : generate_peaks($fn . $nextNum);
+    $rawPeaks = $b['audio']['peaks'] ?? null;
+    $peaks = is_array($rawPeaks) && count($rawPeaks) >= 16
+        ? array_values(array_map(static fn($v) => round(max(0.08, min(1.0, (float)$v)), 3), array_slice($rawPeaks, 0, 128)))
+        : generate_peaks($fn . $nextNum);
 
     $v = [
         'id' => 'v_' . base_convert((string)time(), 10, 36) . '_' . bin2hex(random_bytes(2)),

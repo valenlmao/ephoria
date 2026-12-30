@@ -930,7 +930,9 @@ app.post("/api/projects/:id/tracks", requireAuth, (req, res) => {
         url: audio.url,
         size: audio.size,
         duration: Number(b.audio.duration) > 0 ? Number(b.audio.duration) : null,
-        peaks: Array.isArray(b.audio.peaks) && b.audio.peaks.length >= 16 ? b.audio.peaks : generatePeaks(fn),
+        peaks: Array.isArray(b.audio.peaks) && b.audio.peaks.length >= 16
+          ? b.audio.peaks.slice(0, 128).map((v) => Number(Math.max(0.08, Math.min(1, Number(v) || 0.12)).toFixed(3)))
+          : generatePeaks(fn),
         createdAt: new Date().toISOString(),
       },
     ],
@@ -968,7 +970,9 @@ app.post("/api/projects/:id/tracks/:trackId/versions", requireAuth, (req, res) =
     url: audio.url,
     size: audio.size,
     duration: Number(b.audio.duration) > 0 ? Number(b.audio.duration) : null,
-    peaks: Array.isArray(b.audio.peaks) && b.audio.peaks.length >= 16 ? b.audio.peaks : generatePeaks(fn + nextNum),
+    peaks: Array.isArray(b.audio.peaks) && b.audio.peaks.length >= 16
+      ? b.audio.peaks.slice(0, 128).map((val) => Number(Math.max(0.08, Math.min(1, Number(val) || 0.12)).toFixed(3)))
+      : generatePeaks(fn + nextNum),
     createdAt: new Date().toISOString(),
   };
   track.versions.push(v);
