@@ -2944,10 +2944,120 @@
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
 
+  // January 1 only monochrome New Year feature
+  const nyBanner = $("#ny-banner");
+  const nyCanvas = $("#ny-canvas");
+  const nyTitle = $("#ny-title");
+  const nyDate = $("#ny-date");
+  const nyBurstBtn = $("#ny-burst-btn");
+  const nyDismissBtn = $("#ny-dismiss-btn");
+  let nyBurstTimer = 0;
+
+  function launchMonoSparks() {
+    if (!nyCanvas || reducedMotion?.matches) return;
+    const ctx = nyCanvas.getContext("2d");
+    if (!ctx) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    nyCanvas.width = Math.floor(w * dpr);
+    nyCanvas.height = Math.floor(h * dpr);
+    nyCanvas.hidden = false;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const ink = getComputedStyle(document.documentElement).getPropertyValue("--color-ink").trim() || "#111111";
+    const particles = [];
+    const origins = [
+      { x: w * 0.25, y: h * 0.26 },
+      { x: w * 0.72, y: h * 0.22 },
+      { x: w * 0.5, y: h * 0.18 },
+    ];
+    origins.forEach((orig, idx) => {
+      const delay = idx * 180;
+      for (let i = 0; i < 28; i++) {
+        const ang = (Math.PI * 2 * i) / 28 + (Math.random() - 0.5) * 0.14;
+        const spd = 1.6 + Math.random() * 2.8;
+        particles.push({
+          x: orig.x,
+          y: orig.y,
+          px: orig.x,
+          py: orig.y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 0.4,
+          life: 1,
+          decay: 0.015 + Math.random() * 0.01,
+          delay,
+        });
+      }
+    });
+
+    const start = performance.now();
+    if (nyBurstTimer) cancelAnimationFrame(nyBurstTimer);
+    const tick = (now) => {
+      const elapsed = now - start;
+      ctx.clearRect(0, 0, w, h);
+      let alive = false;
+      for (const p of particles) {
+        if (elapsed < p.delay || p.life <= 0) continue;
+        alive = true;
+        p.px = p.x;
+        p.py = p.y;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vx *= 0.985;
+        p.vy = p.vy * 0.985 + 0.045;
+        p.life -= p.decay;
+        ctx.globalAlpha = Math.max(0, p.life * 0.78);
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(p.px, p.py);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      if (alive || elapsed < 500) {
+        nyBurstTimer = requestAnimationFrame(tick);
+      } else {
+        ctx.clearRect(0, 0, w, h);
+        nyCanvas.hidden = true;
+      }
+    };
+    nyBurstTimer = requestAnimationFrame(tick);
+  }
+
+  function syncNewYearFeature() {
+    if (!nyBanner) return;
+    const now = new Date();
+    const isJan1 = now.getMonth() === 0 && now.getDate() === 1;
+    const yr = now.getFullYear();
+    let dismissed = false;
+    try { dismissed = sessionStorage.getItem(`ephoria_ny_dismissed_${yr}`) === "1"; } catch {}
+    const show = isJan1 && !dismissed;
+    nyBanner.hidden = !show;
+    if (!show) return;
+    if (nyDate) nyDate.textContent = `01.01.${yr}`;
+    if (nyTitle) nyTitle.textContent = `Happy New Year ${yr}`;
+    const seenKey = `ephoria_ny_burst_${yr}`;
+    if (!load(seenKey, "")) {
+      save(seenKey, "1");
+      setTimeout(launchMonoSparks, 240);
+    }
+  }
+
+  nyBurstBtn?.addEventListener("click", launchMonoSparks);
+  nyDismissBtn?.addEventListener("click", () => {
+    const yr = new Date().getFullYear();
+    try { sessionStorage.setItem(`ephoria_ny_dismissed_${yr}`, "1"); } catch {}
+    nyBanner.hidden = true;
+  });
+  setInterval(syncNewYearFeature, 30000);
+
   // Boot
   (async () => {
     applyTheme(state.theme);
     applyVolume(state.volume, false);
+    syncNewYearFeature();
     await loadSession();
     handleHash();
     updateScrollProgress();
