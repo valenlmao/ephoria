@@ -25,7 +25,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Montserrat:wght@200;300;400&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261230d" />
+  <link rel="stylesheet" href="/styles.css?v=20261231a" />
 </head>
 <body>
   <header class="topbar">
@@ -85,11 +85,18 @@
     <section class="ledger-section reveal">
       <div class="ledger-head">
         <h2 class="ledger-title">Archive</h2>
-        <div class="filter-tabs" id="gallery-tabs" role="tablist" aria-label="Project filter">
-          <button type="button" class="tab-btn active" data-view="all">All <span class="tab-count" data-count="all">0</span></button>
-          <button type="button" class="tab-btn" data-view="following">Following <span class="tab-count" data-count="following">0</span></button>
-          <button type="button" class="tab-btn" data-view="mine">Mine <span class="tab-count" data-count="mine">0</span></button>
-          <button type="button" class="tab-btn" data-view="public">Public <span class="tab-count" data-count="public">0</span></button>
+        <div class="ledger-controls">
+          <div class="filter-tabs" id="gallery-tabs" role="tablist" aria-label="Project filter">
+            <button type="button" class="tab-btn active" data-view="all">All <span class="tab-count" data-count="all">0</span></button>
+            <button type="button" class="tab-btn" data-view="following">Following <span class="tab-count" data-count="following">0</span></button>
+            <button type="button" class="tab-btn" data-view="mine">Mine <span class="tab-count" data-count="mine">0</span></button>
+            <button type="button" class="tab-btn" data-view="public">Public <span class="tab-count" data-count="public">0</span></button>
+          </div>
+          <select id="feed-sort" class="input feed-sort" aria-label="Sort projects">
+            <option value="latest">Latest</option>
+            <option value="notes">Most notes</option>
+            <option value="tracks">Most tracks</option>
+          </select>
         </div>
       </div>
 
@@ -614,6 +621,6 @@
 
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261230h"></script>
+  <script src="/app.js?v=20261231a"></script>
 </body>
 </html>

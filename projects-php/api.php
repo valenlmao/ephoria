@@ -660,6 +660,9 @@ function summarize_project(array $project): array {
     $project['genre'] = censor_text((string)($project['genre'] ?? ''));
     $latestVerLabel = '';
     $latestVerTs = 0;
+    $commentCount = 0;
+    $latestCommentTs = 0;
+    $latestCommentAuthor = '';
     if (is_array($project['tracks'] ?? null)) {
         foreach ($project['tracks'] as &$tr) {
             if (!is_array($tr)) continue;
@@ -678,6 +681,12 @@ function summarize_project(array $project): array {
             if (is_array($tr['comments'] ?? null)) {
                 foreach ($tr['comments'] as &$cm) {
                     if (!is_array($cm)) continue;
+                    $commentCount++;
+                    $cts = strtotime((string)($cm['createdAt'] ?? '')) ?: 0;
+                    if ($cts >= $latestCommentTs && !empty($cm['author'])) {
+                        $latestCommentTs = $cts;
+                        $latestCommentAuthor = (string)$cm['author'];
+                    }
                     if (isset($cm['body'])) $cm['body'] = censor_text((string)$cm['body']);
                     if (isset($cm['text'])) $cm['text'] = censor_text((string)$cm['text']);
                 }
@@ -693,10 +702,23 @@ function summarize_project(array $project): array {
             if ($cr !== '') $cleanRoles[strtolower((string)$k)] = $cr;
         }
     }
+    $trackCount = count($project['tracks'] ?? []);
+    $createdTs = strtotime((string)($project['createdAt'] ?? '')) ?: 0;
+    if ($latestCommentTs > $latestVerTs && $latestCommentAuthor !== '') {
+        $activityText = 'note by @' . $latestCommentAuthor;
+    } elseif ($latestVerLabel !== '' && $latestVerTs > $createdTs + 5) {
+        $activityText = 'uploaded ' . $latestVerLabel;
+    } elseif ($trackCount > 0) {
+        $activityText = 'added ' . $trackCount . ($trackCount === 1 ? ' track' : ' tracks');
+    } else {
+        $activityText = 'created project';
+    }
     $project['contributors'] = is_array($project['contributors'] ?? null) ? $project['contributors'] : [];
     $project['contributorRoles'] = (object)$cleanRoles;
     $project['latestVersionLabel'] = $latestVerLabel;
-    $project['trackCount'] = count($project['tracks'] ?? []);
+    $project['activityText'] = $activityText;
+    $project['commentCount'] = $commentCount;
+    $project['trackCount'] = $trackCount;
     $project['totalDuration'] = total_duration($project);
     return $project;
 }

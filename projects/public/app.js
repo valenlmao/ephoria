@@ -11,6 +11,7 @@
     user: "",      // convenience copy of account.handle ("" when signed out)
     theme: load("ephoria_proj_theme", "light"),
     view: "all",
+    sort: "latest",
     projects: [],
     counts: { all: 0, following: 0, mine: 0, public: 0 },
     activeProject: null,
@@ -84,6 +85,7 @@
     viewProfile: $("#view-profile"),
     viewDm: $("#view-dm"),
     galleryTabs: $("#gallery-tabs"),
+    feedSort: $("#feed-sort"),
     projectGrid: $("#project-grid"),
     galleryEmpty: $("#gallery-empty"),
     projectContent: $("#project-content"),
@@ -527,7 +529,12 @@
     const ownerHandle = p.owner || p.artist || "unknown";
     const isFeed = state.view === "following";
     const ago = isFeed ? relTime(p.updatedAt || p.createdAt) : "";
-    const verBadge = isFeed && p.latestVersionLabel ? `<span class="feed-badge">${esc(p.latestVersionLabel)}</span>` : "";
+    const actText = isFeed && p.activityText ? `<span class="feed-badge">${esc(p.activityText)}</span>` : "";
+    const hasPlayable = Array.isArray(p.tracks) && p.tracks.some((t) => activeVersion(t)?.url);
+    const isPlayingThis = state.isPlaying && state.playingProject?.id === p.id;
+    const playBtnHtml = hasPlayable
+      ? `<button type="button" class="feed-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
+      : "";
     return `<div class="ledger-row" data-pid="${esc(p.id)}" role="button" tabindex="0">
       <div class="ledger-thumb">
         ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title.slice(0, 1))}</span>`}
@@ -536,13 +543,15 @@
         <h3 class="ledger-row-title">${esc(p.title)}</h3>
         <div class="ledger-row-meta">
           <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">@${esc(ownerHandle)}</a>
+          ${actText}
           ${ago ? `<span>${esc(ago)}</span>` : ""}
           <span>${p.trackCount} ${p.trackCount === 1 ? "track" : "tracks"}</span>
+          ${p.commentCount ? `<span>${p.commentCount} ${p.commentCount === 1 ? "note" : "notes"}</span>` : ""}
           ${p.totalDuration ? `<span>${fmtTime(p.totalDuration)}</span>` : ""}
-          ${verBadge}
         </div>
       </div>
       <div class="ledger-end">
+        ${playBtnHtml}
         <span class="vis-pill${p.visibility === "public" ? " public" : ""}">${esc(p.visibility)}</span>
       </div>
     </div>`;
@@ -649,7 +658,13 @@
       return;
     }
     el.galleryEmpty.hidden = true;
-    el.projectGrid.innerHTML = state.projects.map(projectLedgerRowHtml).join("");
+    const sorted = state.projects.slice();
+    if (state.sort === "notes") {
+      sorted.sort((a, b) => (b.commentCount || 0) - (a.commentCount || 0) || new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+    } else if (state.sort === "tracks") {
+      sorted.sort((a, b) => (b.trackCount || 0) - (a.trackCount || 0) || new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+    }
+    el.projectGrid.innerHTML = sorted.map(projectLedgerRowHtml).join("");
   }
 
   // Project Listening Page ([untitled])
@@ -1258,6 +1273,13 @@
     }
     const pinBtn = $("#pin-comment-ts");
     if (pinBtn && state.pinnedTs === null) pinBtn.textContent = `Pin ${fmtTime(cur)}`;
+    $$(".feed-play-btn", el.projectGrid).forEach((btn) => {
+      const playingThis = state.isPlaying && state.playingProject?.id === btn.dataset.feedPlay;
+      btn.classList.toggle("is-playing", playingThis);
+      btn.innerHTML = playingThis
+        ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>`
+        : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
+    });
     syncMiniPlayer();
   }
 
@@ -2075,7 +2097,26 @@
     state.view = b.dataset.view;
     fetchGallery();
   });
+  el.feedSort?.addEventListener("change", () => {
+    state.sort = el.feedSort.value || "latest";
+    renderGallery();
+  });
   el.projectGrid.addEventListener("click", (e) => {
+    const playBtn = e.target.closest("[data-feed-play]");
+    if (playBtn) {
+      e.stopPropagation();
+      const pid = playBtn.dataset.feedPlay;
+      const proj = state.projects.find((p) => p.id === pid);
+      if (!proj) return;
+      if (state.playingProject?.id === pid && state.playingSrcUrl) {
+        if (el.audio.paused) el.audio.play().catch(() => {});
+        else el.audio.pause();
+      } else {
+        const firstPlayable = (proj.tracks || []).find((t) => activeVersion(t)?.url);
+        if (firstPlayable) loadTrackAudio(firstPlayable, true, 0, proj);
+      }
+      return;
+    }
     if (e.target.closest(".profile-link")) return;
     const c = e.target.closest(".ledger-row, .project-card");
     if (c) navigate(`#/p/${c.dataset.pid}`);

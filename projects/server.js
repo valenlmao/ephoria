@@ -566,6 +566,9 @@ function totalDuration(project) {
 function summarize(project) {
   let latestVerLabel = "";
   let latestVerTs = 0;
+  let commentCount = 0;
+  let latestCommentTs = 0;
+  let latestCommentAuthor = "";
   const tracks = Array.isArray(project.tracks)
     ? project.tracks.map((tr) => {
         if (Array.isArray(tr.versions)) {
@@ -577,17 +580,26 @@ function summarize(project) {
             }
           }
         }
+        const comments = Array.isArray(tr.comments)
+          ? tr.comments.map((cm) => {
+              commentCount++;
+              const cts = cm?.createdAt ? new Date(cm.createdAt).getTime() || 0 : 0;
+              if (cts >= latestCommentTs && cm?.author) {
+                latestCommentTs = cts;
+                latestCommentAuthor = String(cm.author);
+              }
+              return {
+                ...cm,
+                body: cm.body !== undefined ? censorText(String(cm.body)) : cm.body,
+                text: cm.text !== undefined ? censorText(String(cm.text)) : cm.text,
+              };
+            })
+          : cmOrEmpty(tr.comments);
         return {
           ...tr,
           title: censorText(String(tr.title || "")),
           notes: tr.notes !== undefined ? censorText(String(tr.notes)) : tr.notes,
-          comments: Array.isArray(tr.comments)
-            ? tr.comments.map((cm) => ({
-                ...cm,
-                body: cm.body !== undefined ? censorText(String(cm.body)) : cm.body,
-                text: cm.text !== undefined ? censorText(String(cm.text)) : cm.text,
-              }))
-            : cmOrEmpty(tr.comments),
+          comments,
         };
       })
     : [];
@@ -597,6 +609,15 @@ function summarize(project) {
       const cr = censorText(String(r || ""));
       if (cr) cleanRoles[String(k).toLowerCase()] = cr;
     }
+  }
+  const createdTs = project.createdAt ? new Date(project.createdAt).getTime() || 0 : 0;
+  let activityText = "created project";
+  if (latestCommentTs > latestVerTs && latestCommentAuthor) {
+    activityText = `note by @${latestCommentAuthor}`;
+  } else if (latestVerLabel && latestVerTs > createdTs + 5000) {
+    activityText = `uploaded ${latestVerLabel}`;
+  } else if (tracks.length > 0) {
+    activityText = `added ${tracks.length} ${tracks.length === 1 ? "track" : "tracks"}`;
   }
   return {
     ...project,
@@ -608,6 +629,8 @@ function summarize(project) {
     contributors: Array.isArray(project.contributors) ? project.contributors : [],
     contributorRoles: cleanRoles,
     latestVersionLabel: latestVerLabel,
+    activityText,
+    commentCount,
     trackCount: tracks.length,
     totalDuration: totalDuration(project),
   };
