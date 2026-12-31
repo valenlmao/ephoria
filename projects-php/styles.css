@@ -432,6 +432,20 @@ main:not([hidden]) .reveal {
   margin-top: 48px;
 }
 
+.ledger-section.feed-top {
+  margin-top: 0;
+}
+
+.producers-foot {
+  margin-top: 48px;
+}
+
+.producers-foot .index-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0 24px;
+}
+
 .ledger-head {
   display: flex;
   flex-wrap: wrap;
@@ -999,12 +1013,16 @@ main:not([hidden]) .reveal {
 .track-right { display: flex; align-items: center; gap: 6px; }
 .track-dur { font-family: var(--font-mono); font-size: 0.76rem; color: var(--color-ink-muted); min-width: 38px; text-align: right; }
 
-/* Lower split: Notes/Lyrics & Timestamp Notes */
+/* Lower split: Liner notes & Feedback */
 .lower-grid {
   margin-top: 28px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 28px;
+}
+
+.lower-grid.single-col {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .panel {

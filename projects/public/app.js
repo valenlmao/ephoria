@@ -34,6 +34,7 @@
     // Project modal
     editingProjectId: null,
     draftCover: null,
+    draftProjectAudio: null,
     // Track modal
     trackModalMode: "track", // "track" | "version"
     targetTrackId: null,
@@ -116,6 +117,14 @@
     pmContributors: $("#pm-contributors"),
     pmDesc: $("#pm-desc"),
     pmDl: $("#pm-dl"),
+    pmAudioField: $("#pm-audio-field"),
+    pmAudioZone: $("#pm-audio-zone"),
+    pmAudioInput: $("#pm-audio-input"),
+    pmAudioEmpty: $("#pm-audio-empty"),
+    pmAudioFilled: $("#pm-audio-filled"),
+    pmAudioName: $("#pm-audio-name"),
+    pmAudioRemove: $("#pm-audio-remove"),
+    pmAudioPreview: $("#pm-audio-preview"),
     pmCoverZone: $("#pm-cover-zone"),
     pmCoverInput: $("#pm-cover-input"),
     pmCoverEmpty: $("#pm-cover-empty"),
@@ -548,7 +557,7 @@
     const ago = relTime(p.repostedBy?.createdAt || p.updatedAt || p.createdAt);
     const actText = isFeed && p.repostedBy
       ? `<span class="feed-badge">reposted by @${esc(p.repostedBy.handle)}</span>`
-      : (p.activityText ? `<span class="feed-badge">${esc(p.activityText)}</span>` : "");
+      : "";
 
     const leadTrack = (p.tracks || []).find((t) => activeVersion(t)?.url) || p.tracks?.[0] || null;
     const leadVer = activeVersion(leadTrack);
@@ -557,13 +566,10 @@
     const isLoadedThis = state.playingProject?.id === p.id && state.playingSrcUrl;
 
     const descText = (p.description || "").trim();
-    const leadSpecs = leadTrack
-      ? [leadTrack.title, leadTrack.bpm ? `${leadTrack.bpm} BPM` : "", leadTrack.key || ""].filter(Boolean).join(" · ")
-      : "";
-    const subLine = descText || leadSpecs;
+    const subLine = descText || (leadTrack && leadTrack.title && leadTrack.title !== p.title ? leadTrack.title : "");
 
     const contribs = Array.isArray(p.contributors) && p.contributors.length
-      ? `<span>feat. ${p.contributors.slice(0, 3).map((c) => `<a href="#/u/${encodeURIComponent(c)}" class="profile-link">@${esc(c)}</a>`).join(", ")}${p.contributors.length > 3 ? ` +${p.contributors.length - 3}` : ""}</span>`
+      ? `<span>feat. ${p.contributors.slice(0, 2).map((c) => `<a href="#/u/${encodeURIComponent(c)}" class="profile-link">@${esc(c)}</a>`).join(", ")}${p.contributors.length > 2 ? ` +${p.contributors.length - 2}` : ""}</span>`
       : "";
 
     let waveHtml = "";
@@ -603,9 +609,9 @@
           <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">@${esc(ownerHandle)}</a>
           ${contribs}
           ${ago ? `<span>${esc(ago)}</span>` : ""}
-          <span>${p.trackCount} ${p.trackCount === 1 ? "track" : "tracks"}</span>
-          ${p.commentCount ? `<span>${p.commentCount} ${p.commentCount === 1 ? "note" : "notes"}</span>` : ""}
+          ${p.trackCount > 1 ? `<span>${p.trackCount} tracks</span>` : ""}
           ${p.totalDuration ? `<span>${fmtTime(p.totalDuration)}</span>` : ""}
+          ${p.commentCount ? `<span>${p.commentCount} feedback</span>` : ""}
         </div>
       </div>
       <div class="ledger-end">
@@ -654,7 +660,7 @@
           <span class="index-name">${esc(m.displayName || m.handle)}</span>
           <span class="index-sub">${esc([`@${m.handle}`, m.location || "", m.gear ? m.gear.split("·")[0].trim() : ""].filter(Boolean).join(" · "))}</span>
         </div>
-        <span class="index-count">${m.publicProjectCount} ${m.publicProjectCount === 1 ? "proj" : "projs"}</span>
+        <span class="index-count">${m.publicProjectCount} ${m.publicProjectCount === 1 ? "demo" : "demos"}</span>
       </a>
     `).join("");
   }
@@ -675,9 +681,9 @@
       renderHeroIndex();
     } catch (err) {
       el.projectGrid.innerHTML = "";
-      $(".empty-title", el.galleryEmpty).textContent = "Cannot load projects";
+      $(".empty-title", el.galleryEmpty).textContent = "Cannot load demos";
       $(".empty-desc", el.galleryEmpty).textContent = err.message || "Check your connection and try again.";
-      el.emptyNewBtn.textContent = "Create project";
+      el.emptyNewBtn.textContent = "Post demo";
       el.galleryEmpty.hidden = false;
       toast(err.message);
     } finally {
@@ -725,25 +731,25 @@
     if (!list.length) {
       el.projectGrid.innerHTML = "";
       if (state.projects.length && isFiltered) {
-        $(".empty-title", el.galleryEmpty).textContent = "No matching projects";
-        $(".empty-desc", el.galleryEmpty).textContent = "No items match your search or filter.";
+        $(".empty-title", el.galleryEmpty).textContent = "No matching demos";
+        $(".empty-desc", el.galleryEmpty).textContent = "No demos match your search or filter.";
         el.emptyNewBtn.textContent = "Clear filters";
       } else if (state.view === "mine" && !state.account) {
-        $(".empty-title", el.galleryEmpty).textContent = "Sign in to see your projects";
+        $(".empty-title", el.galleryEmpty).textContent = "Sign in to see your demos";
         $(".empty-desc", el.galleryEmpty).textContent = "Create an account or sign in to save private, unlisted, and public demos.";
         el.emptyNewBtn.textContent = "Sign in";
       } else if (state.view === "following" && !state.account) {
         $(".empty-title", el.galleryEmpty).textContent = "Sign in to see your following feed";
-        $(".empty-desc", el.galleryEmpty).textContent = "Follow producers in the directory to see their latest public releases here.";
+        $(".empty-desc", el.galleryEmpty).textContent = "Follow producers in the directory to see their latest public demos here.";
         el.emptyNewBtn.textContent = "Sign in";
       } else if (state.view === "following") {
-        $(".empty-title", el.galleryEmpty).textContent = "No releases from followed producers";
-        $(".empty-desc", el.galleryEmpty).textContent = "Follow producers in the directory to see their latest public releases here.";
+        $(".empty-title", el.galleryEmpty).textContent = "No demos from followed producers";
+        $(".empty-desc", el.galleryEmpty).textContent = "Follow producers in the directory to see their latest public demos here.";
         el.emptyNewBtn.textContent = "Browse producers";
       } else {
-        $(".empty-title", el.galleryEmpty).textContent = "No projects yet";
-        $(".empty-desc", el.galleryEmpty).textContent = "Upload .mp3 demos and share a link.";
-        el.emptyNewBtn.textContent = "Create project";
+        $(".empty-title", el.galleryEmpty).textContent = "No demos yet";
+        $(".empty-desc", el.galleryEmpty).textContent = "Upload an .mp3 demo and share a link.";
+        el.emptyNewBtn.textContent = "Post demo";
       }
       el.galleryEmpty.hidden = false;
       return;
@@ -905,16 +911,16 @@
                <div class="deck-track-meta">${[tr.bpm ? `${tr.bpm} BPM` : "", tr.key || "", ver.label].filter(Boolean).map(esc).join(" · ")}</div>
              </div>
              <div class="version-bar">
-               ${(tr.versions || []).map((v) => {
+               ${(tr.versions || []).length > 1 ? (tr.versions || []).map((v) => {
                  const vc = Array.isArray(v.votes) ? v.votes.length : 0;
                  return `<button type="button" class="ver-pill${v.id === ver.id ? " active" : ""}" data-action="switch-ver" data-vid="${esc(v.id)}">${esc(v.label)}${vc ? ` · ${vc}` : ""}</button>`;
-               }).join("")}
+               }).join("") : ""}
                ${(tr.versions || []).length > 1 ? `<button type="button" class="ver-pill" data-action="ab-toggle" title="A/B compare (V)">A/B</button>` : ""}
                ${(() => {
                  const meKey = state.user.toLowerCase();
                  const votes = Array.isArray(ver.votes) ? ver.votes : [];
                  const voted = meKey && votes.includes(meKey);
-                 return `<button type="button" class="ver-pill${voted ? " active" : ""}" data-action="vote-ver" data-vid="${esc(ver.id)}" title="Vote for this mix version">▲ ${votes.length}</button>`;
+                 return `<button type="button" class="ver-pill${voted ? " active" : ""}" data-action="vote-ver" data-vid="${esc(ver.id)}" title="Vote for this mix">▲ ${votes.length}</button>`;
                })()}
                ${isOwner ? `<button type="button" class="ver-pill" data-action="add-ver">+ Version</button>` : ""}
              </div>
@@ -981,28 +987,29 @@
       ? `<div class="links-row">${p.links.map((l) => `<a class="ext-pill" href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.label || l.platform)}</a>`).join("")}</div>`
       : "";
 
+    const showLiner = Boolean(tr && (isOwner || (tr.notes || "").trim()));
     const notesAndComments = tr
-      ? `<section class="lower-grid">
-           <div class="panel">
+      ? `<section class="lower-grid${showLiner ? "" : " single-col"}">
+           ${showLiner ? `<div class="panel">
              <div class="panel-head">
-               <h3 class="section-title">Notes / Lyrics</h3>
+               <h3 class="section-title">Liner notes</h3>
                ${isOwner ? `<button type="button" class="text-btn" id="save-notes-btn">Save</button>` : ""}
              </div>
              ${isOwner
                ? `<textarea id="track-notes-input" class="textarea" rows="6" placeholder="Arrangement notes, chord changes, lyrics, mix checklist…">${esc(tr.notes || "")}</textarea>`
-               : `<p class="notes-box">${esc(tr.notes || "No notes on this track yet.")}</p>`}
-           </div>
+               : `<p class="notes-box">${esc(tr.notes || "")}</p>`}
+           </div>` : ""}
 
            <div class="panel">
              <div class="panel-head">
-               <h3 class="section-title">Timestamp Notes (${(tr.comments || []).length})</h3>
+               <h3 class="section-title">Feedback (${(tr.comments || []).length})</h3>
                <button type="button" class="ts-btn" id="pin-comment-ts">${state.pinnedTs !== null ? `Pinned @ ${fmtTime(state.pinnedTs)} ×` : `Pin ${fmtTime(cur)}`}</button>
              </div>
              <form id="comment-form" class="links-stack">
-               <input type="text" id="comment-input" class="input" placeholder="Leave feedback at current timestamp…" maxlength="1000" required />
+               <input type="text" id="comment-input" class="input" placeholder="Add feedback…" maxlength="1000" required />
                <div class="dz-row">
                  <span></span>
-                 <button type="submit" class="btn btn-primary btn-sm">Add note</button>
+                 <button type="submit" class="btn btn-primary btn-sm">Post</button>
                </div>
              </form>
              <div class="comment-list">
@@ -1080,7 +1087,6 @@
           ${p.description ? `<p class="proj-desc">${renderMentions(p.description)}</p>` : ""}
           ${linksHtml}
           <div class="proj-actions">
-            ${tr ? `<button type="button" class="btn btn-primary" data-action="play-all">Play all</button>` : ""}
             <button type="button" class="btn btn-secondary" data-action="share">Copy link</button>
             ${p.visibility === "public" ? (() => {
               const reposts = Array.isArray(p.reposts) ? p.reposts : [];
@@ -1088,7 +1094,7 @@
               const hasReposted = meKey && reposts.some((r) => String(r.handle || "").toLowerCase() === meKey);
               return `<button type="button" class="btn ${hasReposted ? "btn-primary" : "btn-secondary"}" data-action="repost-proj">${hasReposted ? "Reposted" : "Repost"}${reposts.length ? ` (${reposts.length})` : ""}</button>`;
             })() : ""}
-            ${isOwner ? `<button type="button" class="btn btn-secondary" data-action="add-track">+ .mp3 track</button>` : ""}
+            ${isOwner ? `<button type="button" class="btn btn-primary" data-action="add-track">+ .mp3 track</button>` : ""}
             ${isOwner ? `<button type="button" class="btn btn-secondary" data-action="edit-proj">Edit</button>` : ""}
             ${isOwner ? `<button type="button" class="btn btn-secondary" data-action="del-proj">Delete</button>` : ""}
           </div>
@@ -1097,7 +1103,7 @@
 
       ${deckHtml}
 
-      ${p.tracks.length ? `<div class="section-head"><h2 class="section-title">Tracklist</h2>${isOwner ? `<button type="button" class="text-btn" data-action="add-track">+ Add .mp3</button>` : ""}</div><div class="tracklist">${tracksHtml}</div>` : ""}
+      ${(p.tracks.length > 1 || (isOwner && p.tracks.length)) ? `<div class="section-head"><h2 class="section-title">Tracklist</h2></div><div class="tracklist">${tracksHtml}</div>` : ""}
 
       ${notesAndComments}
     `;
@@ -1736,11 +1742,26 @@
       el.pmCoverName.textContent = state.draftCover.originalName;
     }
   }
+  function updateProjectAudioPreview() {
+    if (!el.pmAudioEmpty || !el.pmAudioFilled || !el.pmAudioPreview) return;
+    el.pmAudioEmpty.hidden = Boolean(state.draftProjectAudio);
+    el.pmAudioFilled.hidden = !state.draftProjectAudio;
+    if (state.draftProjectAudio) {
+      if (el.pmAudioName) el.pmAudioName.textContent = state.draftProjectAudio.originalName;
+      el.pmAudioPreview.src = state.draftProjectAudio.url;
+    } else {
+      el.pmAudioPreview.pause();
+      el.pmAudioPreview.removeAttribute("src");
+    }
+  }
   function openProjectModal(proj = null) {
-    if (!requireSignedIn("Sign in to create or edit projects.")) return;
+    if (!requireSignedIn("Sign in to post or edit demos.")) return;
     state.editingProjectId = proj ? proj.id : null;
-    el.pmTitle.textContent = proj ? "Edit project" : "New project";
-    el.pmSubmit.textContent = proj ? "Save changes" : "Create project";
+    el.pmTitle.textContent = proj ? "Edit demo" : "Post demo";
+    el.pmSubmit.textContent = proj ? "Save changes" : "Publish";
+    if (el.pmAudioField) el.pmAudioField.hidden = Boolean(proj);
+    state.draftProjectAudio = null;
+    updateProjectAudioPreview();
     el.pmName.value = proj?.title || "";
     el.pmArtist.value = proj?.artist || state.user;
     el.pmVis.value = proj?.visibility || "private";
@@ -1761,8 +1782,61 @@
     el.projectModal.hidden = false;
   }
   el.pmAddLink.addEventListener("click", () => addPmLinkRow("", ""));
-  el.pmClose.addEventListener("click", () => { el.projectModal.hidden = true; });
-  el.pmCancel.addEventListener("click", () => { el.projectModal.hidden = true; });
+  el.pmClose.addEventListener("click", () => {
+    el.pmAudioPreview?.pause();
+    el.projectModal.hidden = true;
+  });
+  el.pmCancel.addEventListener("click", () => {
+    el.pmAudioPreview?.pause();
+    el.projectModal.hidden = true;
+  });
+  el.pmAudioZone?.addEventListener("click", (e) => {
+    if (!e.target.closest("button") && !e.target.closest("audio")) el.pmAudioInput?.click();
+  });
+  el.pmAudioRemove?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.draftProjectAudio = null;
+    updateProjectAudioPreview();
+  });
+  el.pmAudioPreview?.addEventListener("loadedmetadata", () => {
+    if (state.draftProjectAudio && Number.isFinite(el.pmAudioPreview.duration)) {
+      state.draftProjectAudio.duration = Number(el.pmAudioPreview.duration.toFixed(2));
+    }
+  });
+  el.pmAudioInput?.addEventListener("change", async () => {
+    const f = el.pmAudioInput.files?.[0];
+    el.pmAudioInput.value = "";
+    if (!f) return;
+    el.pmError.hidden = true;
+    const progBox = $("#pm-audio-progress");
+    if (el.pmAudioEmpty) el.pmAudioEmpty.hidden = true;
+    el.pmSubmit.disabled = true;
+    try {
+      const [uploaded, analyzed] = await Promise.all([
+        uploadFile(f, "audio", (pct, total, loaded) => {
+          const mb = (b) => (b / (1024 * 1024)).toFixed(1);
+          const lbl = pct >= 100
+            ? "Processing & saving…"
+            : `Uploading ${mb(loaded)} / ${mb(total)} MB`;
+          setUploadProgress(progBox, pct, lbl);
+        }),
+        extractAudioPeaks(f, 64),
+      ]);
+      setUploadProgress(progBox, null);
+      state.draftProjectAudio = uploaded;
+      if (analyzed?.peaks?.length >= 16) state.draftProjectAudio.peaks = analyzed.peaks;
+      if (analyzed?.duration > 0 && !state.draftProjectAudio.duration) state.draftProjectAudio.duration = analyzed.duration;
+      if (!el.pmName.value.trim()) el.pmName.value = f.name.replace(/\.mp3$/i, "");
+      updateProjectAudioPreview();
+    } catch (err) {
+      setUploadProgress(progBox, null);
+      updateProjectAudioPreview();
+      el.pmError.hidden = false;
+      el.pmError.textContent = err.message;
+    } finally {
+      el.pmSubmit.disabled = false;
+    }
+  });
   el.pmCoverZone.addEventListener("click", (e) => { if (!e.target.closest("button")) el.pmCoverInput.click(); });
   el.pmCoverRemove.addEventListener("click", (e) => { e.stopPropagation(); state.draftCover = null; updateCoverPreview(); });
   el.pmCoverInput.addEventListener("change", async () => {
@@ -1795,7 +1869,7 @@
       .map((r) => ({ label: $(".l-lbl", r).value.trim(), url: $(".l-url", r).value.trim() }))
       .filter((l) => l.url);
     const payload = {
-      title: el.pmName.value.trim() || "untitled project",
+      title: el.pmName.value.trim() || "untitled demo",
       artist: el.pmArtist.value.trim() || state.user,
       user: state.user,
       owner: state.user,
@@ -1806,15 +1880,39 @@
       cover: state.draftCover,
       links,
     };
+    el.pmSubmit.disabled = true;
     try {
+      const wasEditing = Boolean(state.editingProjectId);
       const res = state.editingProjectId
         ? await api(`/api/projects/${state.editingProjectId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
         : await api("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      let finalProject = res.project;
+      if (!wasEditing && state.draftProjectAudio && finalProject?.id) {
+        state.editingProjectId = finalProject.id;
+        const trackRes = await api(`/api/projects/${finalProject.id}/tracks`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            user: state.user,
+            title: payload.title,
+            versionLabel: "v1 · Initial mix",
+            audio: state.draftProjectAudio,
+          }),
+        });
+        if (trackRes?.project) finalProject = trackRes.project;
+      }
+      state.draftProjectAudio = null;
+      updateProjectAudioPreview();
       el.projectModal.hidden = true;
-      toast(state.editingProjectId ? "Project updated" : "Project created");
-      navigate(`#/p/${res.project.id}`);
-      if (state.editingProjectId) { state.activeProject = res.project; renderProject(); }
-    } catch (err) { el.pmError.hidden = false; el.pmError.textContent = err.message; }
+      toast(wasEditing ? "Demo updated" : "Demo published");
+      navigate(`#/p/${finalProject.id}`);
+      if (wasEditing) { state.activeProject = finalProject; renderProject(); }
+    } catch (err) {
+      el.pmError.hidden = false;
+      el.pmError.textContent = err.message;
+    } finally {
+      el.pmSubmit.disabled = false;
+    }
   });
 
   // Track / Version Modal
