@@ -12,6 +12,8 @@
     theme: load("ephoria_proj_theme", "light"),
     view: "all",
     sort: "latest",
+    feedQuery: "",
+    feedFilter: "all",
     projects: [],
     counts: { all: 0, following: 0, mine: 0, public: 0 },
     activeProject: null,
@@ -86,6 +88,9 @@
     viewDm: $("#view-dm"),
     galleryTabs: $("#gallery-tabs"),
     feedSort: $("#feed-sort"),
+    feedSearch: $("#feed-search"),
+    feedChips: $("#feed-chips"),
+    feedResultCount: $("#feed-result-count"),
     projectGrid: $("#project-grid"),
     galleryEmpty: $("#gallery-empty"),
     projectContent: $("#project-content"),
@@ -533,24 +538,62 @@
   function projectLedgerRowHtml(p) {
     const ownerHandle = p.owner || p.artist || "unknown";
     const isFeed = state.view === "following";
-    const ago = isFeed ? relTime(p.repostedBy?.createdAt || p.updatedAt || p.createdAt) : "";
+    const ago = relTime(p.repostedBy?.createdAt || p.updatedAt || p.createdAt);
     const actText = isFeed && p.repostedBy
       ? `<span class="feed-badge">reposted by @${esc(p.repostedBy.handle)}</span>`
-      : (isFeed && p.activityText ? `<span class="feed-badge">${esc(p.activityText)}</span>` : "");
-    const hasPlayable = Array.isArray(p.tracks) && p.tracks.some((t) => activeVersion(t)?.url);
+      : (p.activityText ? `<span class="feed-badge">${esc(p.activityText)}</span>` : "");
+
+    const leadTrack = (p.tracks || []).find((t) => activeVersion(t)?.url) || p.tracks?.[0] || null;
+    const leadVer = activeVersion(leadTrack);
+    const hasPlayable = Boolean(leadVer?.url);
     const isPlayingThis = state.isPlaying && state.playingProject?.id === p.id;
+    const isLoadedThis = state.playingProject?.id === p.id && state.playingSrcUrl;
+
+    const descText = (p.description || "").trim();
+    const leadSpecs = leadTrack
+      ? [leadTrack.title, leadTrack.bpm ? `${leadTrack.bpm} BPM` : "", leadTrack.key || ""].filter(Boolean).join(" · ")
+      : "";
+    const subLine = descText || leadSpecs;
+
+    const contribs = Array.isArray(p.contributors) && p.contributors.length
+      ? `<span>feat. ${p.contributors.slice(0, 3).map((c) => `<a href="#/u/${encodeURIComponent(c)}" class="profile-link">@${esc(c)}</a>`).join(", ")}${p.contributors.length > 3 ? ` +${p.contributors.length - 3}` : ""}</span>`
+      : "";
+
+    let waveHtml = "";
+    if (hasPlayable) {
+      const srcPeaks = Array.isArray(leadVer?.peaks) && leadVer.peaks.length >= 16
+        ? leadVer.peaks
+        : Array.from({ length: 16 }, (_, i) => 0.35 + 0.5 * Math.abs(Math.sin(i * 0.55)));
+      const bars = [];
+      const barCount = 16;
+      const cur = isLoadedThis ? (el.audio.currentTime || 0) : 0;
+      const dur = isLoadedThis && Number.isFinite(el.audio.duration) ? el.audio.duration : (leadVer?.duration || 0);
+      const pct = dur > 0 ? cur / dur : 0;
+      for (let i = 0; i < barCount; i++) {
+        const pk = Number(srcPeaks[Math.min(srcPeaks.length - 1, Math.floor((i / barCount) * srcPeaks.length))]) || 0.35;
+        const played = isLoadedThis && (i / barCount) <= pct;
+        bars.push(`<span class="feed-wave-bar${played ? " played" : ""}" style="height:${Math.max(18, Math.round(pk * 100))}%"></span>`);
+      }
+      waveHtml = `<div class="feed-wave" data-feed-play="${esc(p.id)}" role="button" tabindex="-1" aria-label="Preview ${esc(p.title)}">${bars.join("")}</div>`;
+    }
+
     const playBtnHtml = hasPlayable
       ? `<button type="button" class="feed-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
       : "";
+
     return `<div class="ledger-row" data-pid="${esc(p.id)}" role="button" tabindex="0">
       <div class="ledger-thumb">
         ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title.slice(0, 1))}</span>`}
       </div>
       <div class="ledger-main">
-        <h3 class="ledger-row-title">${esc(p.title)}</h3>
+        <div class="ledger-row-head">
+          <h3 class="ledger-row-title">${esc(p.title)}</h3>
+          ${actText}
+        </div>
+        ${subLine ? `<p class="ledger-row-sub">${esc(subLine)}</p>` : ""}
         <div class="ledger-row-meta">
           <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">@${esc(ownerHandle)}</a>
-          ${actText}
+          ${contribs}
           ${ago ? `<span>${esc(ago)}</span>` : ""}
           <span>${p.trackCount} ${p.trackCount === 1 ? "track" : "tracks"}</span>
           ${p.commentCount ? `<span>${p.commentCount} ${p.commentCount === 1 ? "note" : "notes"}</span>` : ""}
@@ -558,6 +601,7 @@
         </div>
       </div>
       <div class="ledger-end">
+        ${waveHtml}
         ${playBtnHtml}
         <span class="vis-pill${p.visibility === "public" ? " public" : ""}">${esc(p.visibility)}</span>
       </div>
@@ -638,13 +682,46 @@
     for (const b of $$(".tab-btn", el.galleryTabs)) {
       b.classList.toggle("active", b.dataset.view === state.view);
     }
+    for (const chip of $$(".feed-chip", el.feedChips)) {
+      chip.classList.toggle("active", chip.dataset.feedFilter === state.feedFilter);
+    }
     for (const [k, v] of Object.entries(state.counts)) {
       const node = $(`[data-count="${k}"]`);
       if (node) node.textContent = v;
     }
-    if (!state.projects.length) {
+
+    const q = state.feedQuery.trim().toLowerCase();
+    const isFiltered = Boolean(q || state.feedFilter !== "all");
+    let list = state.projects.slice();
+    if (state.feedFilter === "playable") {
+      list = list.filter((p) => Array.isArray(p.tracks) && p.tracks.some((t) => activeVersion(t)?.url));
+    } else if (state.feedFilter === "notes") {
+      list = list.filter((p) => (p.commentCount || 0) > 0);
+    }
+    if (q) {
+      list = list.filter((p) => {
+        const trackBlob = (p.tracks || [])
+          .map((t) => `${t.title || ""} ${t.bpm || ""} ${t.key || ""} ${(t.versions || []).map((v) => v.label || "").join(" ")}`)
+          .join(" ");
+        const hay = `${p.title || ""} ${p.artist || ""} ${p.owner || ""} ${p.description || ""} ${(p.contributors || []).join(" ")} ${p.activityText || ""} ${trackBlob}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+
+    if (el.feedResultCount) {
+      el.feedResultCount.hidden = !isFiltered || !state.projects.length;
+      if (isFiltered && state.projects.length) {
+        el.feedResultCount.textContent = `${list.length} of ${state.projects.length}`;
+      }
+    }
+
+    if (!list.length) {
       el.projectGrid.innerHTML = "";
-      if (state.view === "mine" && !state.account) {
+      if (state.projects.length && isFiltered) {
+        $(".empty-title", el.galleryEmpty).textContent = "No matching projects";
+        $(".empty-desc", el.galleryEmpty).textContent = "No items match your search or filter.";
+        el.emptyNewBtn.textContent = "Clear filters";
+      } else if (state.view === "mine" && !state.account) {
         $(".empty-title", el.galleryEmpty).textContent = "Sign in to see your projects";
         $(".empty-desc", el.galleryEmpty).textContent = "Create an account or sign in to save private, unlisted, and public demos.";
         el.emptyNewBtn.textContent = "Sign in";
@@ -665,13 +742,12 @@
       return;
     }
     el.galleryEmpty.hidden = true;
-    const sorted = state.projects.slice();
     if (state.sort === "notes") {
-      sorted.sort((a, b) => (b.commentCount || 0) - (a.commentCount || 0) || new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+      list.sort((a, b) => (b.commentCount || 0) - (a.commentCount || 0) || new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
     } else if (state.sort === "tracks") {
-      sorted.sort((a, b) => (b.trackCount || 0) - (a.trackCount || 0) || new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+      list.sort((a, b) => (b.trackCount || 0) - (a.trackCount || 0) || new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
     }
-    el.projectGrid.innerHTML = sorted.map(projectLedgerRowHtml).join("");
+    el.projectGrid.innerHTML = list.map(projectLedgerRowHtml).join("");
   }
 
   // Project Listening Page ([untitled])
@@ -1354,6 +1430,13 @@
       btn.innerHTML = playingThis
         ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>`
         : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
+    });
+    $$(".feed-wave", el.projectGrid).forEach((wave) => {
+      const loadedThis = state.playingProject?.id === wave.dataset.feedPlay && state.playingSrcUrl;
+      const fd = loadedThis && Number.isFinite(el.audio.duration) ? el.audio.duration : 0;
+      const fp = fd > 0 ? (el.audio.currentTime || 0) / fd : 0;
+      const wbars = $$(".feed-wave-bar", wave);
+      wbars.forEach((b, i) => b.classList.toggle("played", Boolean(loadedThis && i / wbars.length <= fp)));
     });
     syncMiniPlayer();
   }
@@ -2213,6 +2296,16 @@
     state.sort = el.feedSort.value || "latest";
     renderGallery();
   });
+  el.feedSearch?.addEventListener("input", () => {
+    state.feedQuery = el.feedSearch.value || "";
+    renderGallery();
+  });
+  el.feedChips?.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-feed-filter]");
+    if (!chip) return;
+    state.feedFilter = chip.dataset.feedFilter || "all";
+    renderGallery();
+  });
   el.projectGrid.addEventListener("click", (e) => {
     const playBtn = e.target.closest("[data-feed-play]");
     if (playBtn) {
@@ -2241,6 +2334,13 @@
   });
   el.newProjectBtn.addEventListener("click", () => openProjectModal());
   el.emptyNewBtn.addEventListener("click", () => {
+    if (state.projects.length && (state.feedQuery.trim() || state.feedFilter !== "all")) {
+      state.feedQuery = "";
+      state.feedFilter = "all";
+      if (el.feedSearch) el.feedSearch.value = "";
+      renderGallery();
+      return;
+    }
     if ((state.view === "mine" || state.view === "following") && !state.account) openAuthModal("login");
     else if (state.view === "following") navigate("#/members");
     else openProjectModal();

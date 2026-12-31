@@ -25,7 +25,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Montserrat:wght@200;300;400&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261231c" />
+  <link rel="stylesheet" href="/styles.css?v=20261231d" />
 </head>
 <body>
   <header class="topbar">
@@ -110,6 +110,18 @@
             <option value="notes">Most notes</option>
             <option value="tracks">Most tracks</option>
           </select>
+        </div>
+      </div>
+
+      <div class="feed-toolbar" id="feed-toolbar">
+        <input type="search" id="feed-search" class="input feed-search" placeholder="Search title, track, BPM, or @handle…" aria-label="Search feed" />
+        <div class="feed-toolbar-right">
+          <div class="feed-chips" id="feed-chips" role="group" aria-label="Feed quick filter">
+            <button type="button" class="feed-chip active" data-feed-filter="all">All</button>
+            <button type="button" class="feed-chip" data-feed-filter="playable">Playable</button>
+            <button type="button" class="feed-chip" data-feed-filter="notes">Has notes</button>
+          </div>
+          <span class="mono-small feed-result-count" id="feed-result-count" hidden></span>
         </div>
       </div>
 
@@ -634,6 +646,6 @@
 
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261231d"></script>
+  <script src="/app.js?v=20261231e"></script>
 </body>
 </html>
