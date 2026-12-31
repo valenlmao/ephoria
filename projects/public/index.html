@@ -25,7 +25,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Montserrat:wght@200;300;400&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261231e" />
+  <link rel="stylesheet" href="/styles.css?v=20261231d" />
 </head>
 <body>
   <header class="topbar">
@@ -33,11 +33,10 @@
       <div class="topbar-left">
         <a href="#/" class="brand" id="brand-link">ephoria</a>
         <span class="brand-sep" aria-hidden="true">/</span>
-        <a href="#/" class="brand-section">studio</a>
+        <a href="#/" class="brand-section">projects</a>
       </div>
 
       <div class="topbar-right">
-        <a href="#/" class="nav-link active" id="nav-feed-link">Feed</a>
         <a href="#/members" class="nav-link" id="nav-members-link">Producers</a>
         <a href="#/dm" class="nav-link" id="nav-dm-link" hidden>Messages <span class="nav-badge" id="dm-badge" hidden>0</span></a>
         <button type="button" class="icon-btn notif-btn" id="notif-btn" aria-label="Notifications" title="Notifications" hidden>
@@ -53,7 +52,7 @@
           <span class="profile-avatar" id="profile-avatar">Y</span>
           <span class="profile-name" id="profile-name"></span>
         </button>
-        <button type="button" class="btn btn-primary" id="new-project-btn">Post<span class="hide-xs"> demo</span></button>
+        <button type="button" class="btn btn-primary" id="new-project-btn">New<span class="hide-xs"> project</span></button>
       </div>
     </div>
     <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
@@ -62,7 +61,7 @@
   <audio id="global-audio" preload="metadata"></audio>
   <audio id="preload-audio" preload="auto" hidden></audio>
 
-  <!-- Social Feed View -->
+  <!-- Asymmetrical Editorial Gallery View -->
   <canvas id="ny-canvas" class="ny-canvas" aria-hidden="true" hidden></canvas>
   <main class="container" id="view-gallery">
     <section id="ny-banner" class="ny-banner" aria-label="New Year notice" hidden>
@@ -77,68 +76,63 @@
       </div>
     </section>
 
-    <div class="social-shell reveal">
-      <section class="social-main" aria-label="Feed">
-        <div class="feed-composer" id="feed-composer">
-          <div class="feed-composer-avatar" id="composer-avatar">♪</div>
-          <button type="button" class="feed-composer-prompt" id="composer-prompt">Share a demo, mix update, or collab…</button>
-          <button type="button" class="btn btn-primary btn-sm" id="hero-new-btn">Post</button>
+    <section class="editorial-hero reveal">
+      <div class="hero-main">
+        <h1 class="page-title">Projects</h1>
+        <div class="hero-actions">
+          <button type="button" class="btn btn-primary" id="hero-new-btn">New project</button>
+          <a href="#/members" class="btn btn-secondary">Browse producers</a>
         </div>
+        <div id="hero-feature" class="hero-feature" aria-live="polite"></div>
+      </div>
 
-        <div class="social-bar">
-          <div class="filter-tabs" id="gallery-tabs" role="tablist" aria-label="Feed filter">
-            <button type="button" class="tab-btn active" data-view="all">For you <span class="tab-count" data-count="all">0</span></button>
+      <aside class="hero-index" aria-label="Producer index">
+        <div class="index-head">
+          <h2 class="section-title">Studio Index</h2>
+          <a href="#/members" class="text-link">All producers</a>
+        </div>
+        <div id="hero-index-list" class="index-list"></div>
+      </aside>
+    </section>
+
+    <section class="ledger-section reveal">
+      <div class="ledger-head">
+        <h2 class="ledger-title">Archive</h2>
+        <div class="ledger-controls">
+          <div class="filter-tabs" id="gallery-tabs" role="tablist" aria-label="Project filter">
+            <button type="button" class="tab-btn active" data-view="all">All <span class="tab-count" data-count="all">0</span></button>
             <button type="button" class="tab-btn" data-view="following">Following <span class="tab-count" data-count="following">0</span></button>
-            <button type="button" class="tab-btn" data-view="mine">Yours <span class="tab-count" data-count="mine">0</span></button>
+            <button type="button" class="tab-btn" data-view="mine">Mine <span class="tab-count" data-count="mine">0</span></button>
             <button type="button" class="tab-btn" data-view="public">Public <span class="tab-count" data-count="public">0</span></button>
           </div>
-          <select id="feed-sort" class="input feed-sort" aria-label="Sort feed">
+          <select id="feed-sort" class="input feed-sort" aria-label="Sort projects">
             <option value="latest">Latest</option>
             <option value="notes">Most notes</option>
             <option value="tracks">Most tracks</option>
           </select>
         </div>
+      </div>
 
-        <div class="feed-toolbar" id="feed-toolbar">
-          <input type="search" id="feed-search" class="input feed-search" placeholder="Search title, track, BPM, or @handle…" aria-label="Search feed" />
-          <div class="feed-toolbar-right">
-            <div class="feed-chips" id="feed-chips" role="group" aria-label="Feed quick filter">
-              <button type="button" class="feed-chip active" data-feed-filter="all">All</button>
-              <button type="button" class="feed-chip" data-feed-filter="playable">Playable</button>
-              <button type="button" class="feed-chip" data-feed-filter="notes">Has notes</button>
-            </div>
-            <span class="mono-small feed-result-count" id="feed-result-count" hidden></span>
+      <div class="feed-toolbar" id="feed-toolbar">
+        <input type="search" id="feed-search" class="input feed-search" placeholder="Search title, track, BPM, or @handle…" aria-label="Search feed" />
+        <div class="feed-toolbar-right">
+          <div class="feed-chips" id="feed-chips" role="group" aria-label="Feed quick filter">
+            <button type="button" class="feed-chip active" data-feed-filter="all">All</button>
+            <button type="button" class="feed-chip" data-feed-filter="playable">Playable</button>
+            <button type="button" class="feed-chip" data-feed-filter="notes">Has notes</button>
           </div>
+          <span class="mono-small feed-result-count" id="feed-result-count" hidden></span>
         </div>
+      </div>
 
-        <div class="feed-stream" id="project-grid" aria-live="polite"></div>
+      <div class="project-ledger" id="project-grid" aria-live="polite"></div>
 
-        <div class="empty-state" id="gallery-empty" hidden>
-          <p class="empty-title">No posts yet</p>
-          <p class="empty-desc">Upload .mp3 demos and share a link.</p>
-          <button type="button" class="btn btn-secondary" id="empty-new-btn">Create post</button>
-        </div>
-      </section>
-
-      <aside class="social-rail" aria-label="Producers and featured">
-        <div class="rail-box" id="social-self-card"></div>
-
-        <div class="rail-box">
-          <div class="rail-head">
-            <h2 class="section-title">Producers</h2>
-            <a href="#/members" class="text-link">See all</a>
-          </div>
-          <div id="hero-index-list" class="rail-list"></div>
-        </div>
-
-        <div class="rail-box" id="hero-feature-box">
-          <div class="rail-head">
-            <h2 class="section-title">Featured drop</h2>
-          </div>
-          <div id="hero-feature" class="hero-feature" aria-live="polite"></div>
-        </div>
-      </aside>
-    </div>
+      <div class="empty-state" id="gallery-empty" hidden>
+        <p class="empty-title">No projects yet</p>
+        <p class="empty-desc">Upload .mp3 demos and share a link.</p>
+        <button type="button" class="btn btn-secondary" id="empty-new-btn">Create project</button>
+      </div>
+    </section>
   </main>
 
   <!-- Project Listening Page -->
@@ -652,6 +646,6 @@
 
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261231f"></script>
+  <script src="/app.js?v=20261231e"></script>
 </body>
 </html>

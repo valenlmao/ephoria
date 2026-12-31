@@ -65,7 +65,6 @@
   const el = {
     audio: $("#global-audio"),
     preloadAudio: $("#preload-audio"),
-    navFeedLink: $("#nav-feed-link"),
     navMembersLink: $("#nav-members-link"),
     navDmLink: $("#nav-dm-link"),
     dmBadge: $("#dm-badge"),
@@ -78,11 +77,8 @@
     profileName: $("#profile-name"),
     newProjectBtn: $("#new-project-btn"),
     heroNewBtn: $("#hero-new-btn"),
-    composerAvatar: $("#composer-avatar"),
-    composerPrompt: $("#composer-prompt"),
     emptyNewBtn: $("#empty-new-btn"),
     scrollProgress: $("#scroll-progress"),
-    socialSelfCard: $("#social-self-card"),
     heroFeature: $("#hero-feature"),
     heroIndexList: $("#hero-index-list"),
     viewGallery: $("#view-gallery"),
@@ -351,48 +347,9 @@
     el.profileName.textContent = state.user;
     if (profile?.avatar?.url) {
       el.profileAvatar.innerHTML = avatarImgHtml(profile.avatar, state.user);
-      if (el.composerAvatar) el.composerAvatar.innerHTML = avatarImgHtml(profile.avatar, state.user);
     } else {
       el.profileAvatar.textContent = state.user.slice(0, 1).toUpperCase();
-      if (el.composerAvatar) el.composerAvatar.textContent = state.user.slice(0, 1).toUpperCase();
     }
-  }
-
-  function renderSocialSelfCard() {
-    if (!el.socialSelfCard) return;
-    if (!state.account) {
-      el.socialSelfCard.innerHTML = `
-        <div class="rail-head"><h2 class="section-title">Studio</h2></div>
-        <p class="rail-self-bio">Share demos, compare mix versions, and trade timestamped feedback with other artists and producers.</p>
-        <div class="rail-self-actions">
-          <button type="button" class="btn btn-primary btn-sm" data-self-action="signin">Sign in</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-self-action="register">Create account</button>
-        </div>
-      `;
-      return;
-    }
-    const pr = state.currentProfile || { handle: state.user, displayName: state.user };
-    const gear = pr.gear ? `<div class="post-time">${esc(pr.gear.split("·")[0].trim())}</div>` : "";
-    el.socialSelfCard.innerHTML = `
-      <div class="rail-self-head">
-        <a href="#/u/${encodeURIComponent(state.user)}" class="post-avatar">${avatarInner(pr, state.user)}</a>
-        <div class="rail-producer-info">
-          <a href="#/u/${encodeURIComponent(state.user)}" class="post-author-name">${esc(pr.displayName || state.user)}</a>
-          <span class="post-handle">@${esc(state.user)}</span>
-          ${gear}
-        </div>
-      </div>
-      ${pr.bio ? `<p class="rail-self-bio">${esc(pr.bio)}</p>` : ""}
-      <div class="rail-self-stats">
-        <span>${pr.followerCount ?? 0} followers</span>
-        <span>${pr.followingCount ?? 0} following</span>
-        <span>${pr.totalProjectCount ?? state.counts.mine ?? 0} projects</span>
-      </div>
-      <div class="rail-self-actions">
-        <a href="#/u/${encodeURIComponent(state.user)}" class="btn btn-secondary btn-sm">Profile</a>
-        <button type="button" class="btn btn-secondary btn-sm" data-self-action="edit">Edit</button>
-      </div>
-    `;
   }
 
   function syncAuthUI() {
@@ -406,16 +363,12 @@
       el.menuHandle.textContent = `@${state.account.handle}`;
       el.menuEmail.textContent = state.account.email || "";
       el.menuAvatar.innerHTML = avatarInner(state.currentProfile, state.account.handle);
-      if (el.composerPrompt) el.composerPrompt.textContent = "Share a demo, mix update, or collab…";
     } else {
       state.unreadNotifs = 0;
       state.dmUnread = 0;
       if (el.notifDot) el.notifDot.hidden = true;
       if (el.dmBadge) el.dmBadge.hidden = true;
-      if (el.composerAvatar) el.composerAvatar.textContent = "♪";
-      if (el.composerPrompt) el.composerPrompt.textContent = "Sign in to post demos and leave mix notes…";
     }
-    renderSocialSelfCard();
   }
 
   function setAuthSession(account, profile = null) {
@@ -483,7 +436,6 @@
     el.viewMembers.hidden = name !== "members";
     el.viewProfile.hidden = name !== "profile";
     if (el.viewDm) el.viewDm.hidden = name !== "dm";
-    el.navFeedLink?.classList.toggle("active", name === "gallery");
     el.navMembersLink?.classList.toggle("active", name === "members" || name === "profile");
     el.navDmLink?.classList.toggle("active", name === "dm");
     if (name !== "dm" && state.dmTimer) {
@@ -585,12 +537,6 @@
 
   function projectLedgerRowHtml(p) {
     const ownerHandle = p.owner || p.artist || "unknown";
-    const ownerKey = ownerHandle.toLowerCase();
-    const authorProf = (state.profiles || []).find((pr) => (pr.handle || "").toLowerCase() === ownerKey) || null;
-    const displayName = authorProf?.displayName || p.artist || ownerHandle;
-    const isSelf = state.user && state.user.toLowerCase() === ownerKey;
-    const isFollowing = Boolean(authorProf?.isFollowing);
-
     const isFeed = state.view === "following";
     const ago = relTime(p.repostedBy?.createdAt || p.updatedAt || p.createdAt);
     const actText = isFeed && p.repostedBy
@@ -604,116 +550,62 @@
     const isLoadedThis = state.playingProject?.id === p.id && state.playingSrcUrl;
 
     const descText = (p.description || "").trim();
-    const contribPills = Array.isArray(p.contributors) && p.contributors.length
-      ? `<div class="post-credits">${p.contributors.map((c) => {
-          const role = p.contributorRoles?.[String(c).toLowerCase()];
-          return `<span class="contrib-pill"><a href="#/u/${encodeURIComponent(c)}" class="profile-link">@${esc(c)}</a>${role ? `<span class="contrib-role">${esc(role)}</span>` : ""}</span>`;
-        }).join("")}</div>`
+    const leadSpecs = leadTrack
+      ? [leadTrack.title, leadTrack.bpm ? `${leadTrack.bpm} BPM` : "", leadTrack.key || ""].filter(Boolean).join(" · ")
+      : "";
+    const subLine = descText || leadSpecs;
+
+    const contribs = Array.isArray(p.contributors) && p.contributors.length
+      ? `<span>feat. ${p.contributors.slice(0, 3).map((c) => `<a href="#/u/${encodeURIComponent(c)}" class="profile-link">@${esc(c)}</a>`).join(", ")}${p.contributors.length > 3 ? ` +${p.contributors.length - 3}` : ""}</span>`
       : "";
 
-    let audioCardHtml = "";
-    if (leadTrack) {
-      let waveHtml = "";
-      if (hasPlayable) {
-        const srcPeaks = Array.isArray(leadVer?.peaks) && leadVer.peaks.length >= 16
-          ? leadVer.peaks
-          : Array.from({ length: 20 }, (_, i) => 0.35 + 0.5 * Math.abs(Math.sin(i * 0.55)));
-        const bars = [];
-        const barCount = 20;
-        const cur = isLoadedThis ? (el.audio.currentTime || 0) : 0;
-        const dur = isLoadedThis && Number.isFinite(el.audio.duration) ? el.audio.duration : (leadVer?.duration || 0);
-        const pct = dur > 0 ? cur / dur : 0;
-        for (let i = 0; i < barCount; i++) {
-          const pk = Number(srcPeaks[Math.min(srcPeaks.length - 1, Math.floor((i / barCount) * srcPeaks.length))]) || 0.35;
-          const played = isLoadedThis && (i / barCount) <= pct;
-          bars.push(`<span class="feed-wave-bar${played ? " played" : ""}" style="height:${Math.max(18, Math.round(pk * 100))}%"></span>`);
-        }
-        waveHtml = `<div class="feed-wave" data-feed-play="${esc(p.id)}" role="button" tabindex="-1" aria-label="Preview ${esc(p.title)}">${bars.join("")}</div>`;
+    let waveHtml = "";
+    if (hasPlayable) {
+      const srcPeaks = Array.isArray(leadVer?.peaks) && leadVer.peaks.length >= 16
+        ? leadVer.peaks
+        : Array.from({ length: 16 }, (_, i) => 0.35 + 0.5 * Math.abs(Math.sin(i * 0.55)));
+      const bars = [];
+      const barCount = 16;
+      const cur = isLoadedThis ? (el.audio.currentTime || 0) : 0;
+      const dur = isLoadedThis && Number.isFinite(el.audio.duration) ? el.audio.duration : (leadVer?.duration || 0);
+      const pct = dur > 0 ? cur / dur : 0;
+      for (let i = 0; i < barCount; i++) {
+        const pk = Number(srcPeaks[Math.min(srcPeaks.length - 1, Math.floor((i / barCount) * srcPeaks.length))]) || 0.35;
+        const played = isLoadedThis && (i / barCount) <= pct;
+        bars.push(`<span class="feed-wave-bar${played ? " played" : ""}" style="height:${Math.max(18, Math.round(pk * 100))}%"></span>`);
       }
-      const playBtnHtml = hasPlayable
-        ? `<button type="button" class="feed-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
-        : "";
-      const trackMeta = [
-        leadTrack.bpm ? `${leadTrack.bpm} BPM` : "",
-        leadTrack.key || "",
-        leadVer?.label || "",
-        leadVer?.duration ? fmtTime(leadVer.duration) : "",
-        p.trackCount > 1 ? `+${p.trackCount - 1} more` : "",
-      ].filter(Boolean).join(" · ");
-
-      audioCardHtml = `
-        <div class="post-audio">
-          <div class="post-cover">
-            ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : esc(p.title.slice(0, 1).toUpperCase())}
-          </div>
-          ${playBtnHtml}
-          <div class="post-audio-info">
-            <span class="post-track-name">${esc(leadTrack.title || p.title)}</span>
-            <span class="post-track-meta">${esc(trackMeta || `${p.trackCount} tracks`)}</span>
-          </div>
-          <div class="post-audio-wave">${waveHtml}</div>
-        </div>
-      `;
+      waveHtml = `<div class="feed-wave" data-feed-play="${esc(p.id)}" role="button" tabindex="-1" aria-label="Preview ${esc(p.title)}">${bars.join("")}</div>`;
     }
 
-    const meKey = state.user.toLowerCase();
-    const votes = Array.isArray(leadVer?.votes) ? leadVer.votes : [];
-    const voted = Boolean(meKey && votes.includes(meKey));
-    const reposts = Array.isArray(p.reposts) ? p.reposts : [];
-    const reposted = Boolean(meKey && reposts.some((r) => String(r.handle || "").toLowerCase() === meKey));
-
-    const voteBtnHtml = leadVer
-      ? `<button type="button" class="post-act-btn${voted ? " active" : ""}" data-feed-vote="${esc(p.id)}" data-tid="${esc(leadTrack.id)}" data-vid="${esc(leadVer.id)}" title="Vote for lead version">▲ ${votes.length}</button>`
-      : "";
-    const notesBtnHtml = `<button type="button" class="post-act-btn" data-feed-open="${esc(p.id)}">Notes (${p.commentCount || 0})</button>`;
-    const repostBtnHtml = p.visibility === "public"
-      ? `<button type="button" class="post-act-btn${reposted ? " active" : ""}" data-feed-repost="${esc(p.id)}">${reposted ? "Reposted" : "Repost"}${reposts.length ? ` (${reposts.length})` : ""}</button>`
-      : "";
-    const shareBtnHtml = `<button type="button" class="post-act-btn" data-feed-share="${esc(p.id)}">Copy link</button>`;
-    const followBtnHtml = (!isSelf && authorProf)
-      ? `<button type="button" class="btn ${isFollowing ? "btn-secondary" : "btn-primary"} btn-sm" data-feed-follow="${esc(ownerHandle)}">${isFollowing ? "Following" : "Follow"}</button>`
+    const playBtnHtml = hasPlayable
+      ? `<button type="button" class="feed-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
       : "";
 
-    return `<article class="feed-post" data-pid="${esc(p.id)}" role="button" tabindex="0">
-      <div class="post-head">
-        <div class="post-author-wrap">
-          <a href="#/u/${encodeURIComponent(ownerHandle)}" class="post-avatar profile-link" aria-label="${esc(displayName)}">${avatarInner(authorProf, ownerHandle)}</a>
-          <div class="post-author-meta">
-            <div class="post-author-line">
-              <a href="#/u/${encodeURIComponent(ownerHandle)}" class="post-author-name profile-link">${esc(displayName)}</a>
-              <span class="post-handle">@${esc(ownerHandle)}</span>
-              ${ago ? `<span class="post-time">${esc(ago)}</span>` : ""}
-            </div>
-          </div>
-        </div>
-        <div class="post-head-right">
-          ${followBtnHtml}
-          ${p.visibility !== "public" ? `<span class="vis-pill">${esc(p.visibility)}</span>` : ""}
-        </div>
+    return `<div class="ledger-row" data-pid="${esc(p.id)}" role="button" tabindex="0">
+      <div class="ledger-thumb">
+        ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title.slice(0, 1))}</span>`}
       </div>
-
-      <div class="post-body">
-        <div class="post-title-row">
-          <h3 class="post-title">${esc(p.title)}</h3>
+      <div class="ledger-main">
+        <div class="ledger-row-head">
+          <h3 class="ledger-row-title">${esc(p.title)}</h3>
           ${actText}
         </div>
-        ${descText ? `<p class="post-desc">${renderMentions(descText)}</p>` : ""}
-        ${contribPills}
-      </div>
-
-      ${audioCardHtml}
-
-      <div class="post-actions">
-        <div class="post-actions-left">
-          ${voteBtnHtml}
-          ${notesBtnHtml}
-          ${repostBtnHtml}
-        </div>
-        <div class="post-actions-right">
-          ${shareBtnHtml}
+        ${subLine ? `<p class="ledger-row-sub">${esc(subLine)}</p>` : ""}
+        <div class="ledger-row-meta">
+          <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">@${esc(ownerHandle)}</a>
+          ${contribs}
+          ${ago ? `<span>${esc(ago)}</span>` : ""}
+          <span>${p.trackCount} ${p.trackCount === 1 ? "track" : "tracks"}</span>
+          ${p.commentCount ? `<span>${p.commentCount} ${p.commentCount === 1 ? "note" : "notes"}</span>` : ""}
+          ${p.totalDuration ? `<span>${fmtTime(p.totalDuration)}</span>` : ""}
         </div>
       </div>
-    </article>`;
+      <div class="ledger-end">
+        ${waveHtml}
+        ${playBtnHtml}
+        <span class="vis-pill${p.visibility === "public" ? " public" : ""}">${esc(p.visibility)}</span>
+      </div>
+    </div>`;
   }
 
   function renderHeroFeature() {
@@ -722,7 +614,7 @@
       || state.projects.find((p) => p.visibility === "public")
       || state.projects[0];
     if (!featured) {
-      el.heroFeature.innerHTML = `<p class="index-empty">No public drops yet.</p>`;
+      el.heroFeature.innerHTML = "";
       return;
     }
     const ownerHandle = featured.owner || featured.artist || "unknown";
@@ -733,9 +625,10 @@
           : `<span class="sleeve-blank">${esc(featured.title)}</span>`}
       </div>
       <div class="feature-caption">
+        <span class="feature-label">Featured release</span>
         <strong class="feature-title">${esc(featured.title)}</strong>
         <span class="feature-meta">
-          <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">@${esc(ownerHandle)}</a> · ${featured.trackCount} ${featured.trackCount === 1 ? "track" : "tracks"}
+          <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">${esc(featured.artist)}</a> · ${featured.trackCount} ${featured.trackCount === 1 ? "track" : "tracks"}${featured.totalDuration ? ` · ${fmtTime(featured.totalDuration)}` : ""}
         </span>
       </div>
     </div>`;
@@ -743,23 +636,19 @@
 
   function renderHeroIndex() {
     if (!el.heroIndexList) return;
-    const meKey = state.user.toLowerCase();
-    const list = (state.profiles || [])
-      .filter((m) => (m.handle || "").toLowerCase() !== meKey)
-      .slice(0, 5);
+    const list = (state.profiles || []).slice(0, 5);
     if (!list.length) {
       el.heroIndexList.innerHTML = `<p class="index-empty">No producers loaded yet.</p>`;
       return;
     }
     el.heroIndexList.innerHTML = list.map((m) => `
-      <div class="rail-producer">
-        <a href="#/u/${encodeURIComponent(m.handle)}" class="post-avatar" style="width:32px;height:32px;font-size:0.72rem;" aria-label="${esc(m.displayName || m.handle)}">${avatarInner(m, m.handle)}</a>
-        <div class="rail-producer-info">
-          <a href="#/u/${encodeURIComponent(m.handle)}" class="rail-producer-name profile-link">${esc(m.displayName || m.handle)}</a>
-          <span class="rail-producer-sub">@${esc(m.handle)}${m.gear ? ` · ${esc(m.gear.split("·")[0].trim())}` : ""}</span>
+      <a href="#/u/${encodeURIComponent(m.handle)}" class="index-row">
+        <div class="index-row-main">
+          <span class="index-name">${esc(m.displayName || m.handle)}</span>
+          <span class="index-sub">${esc([`@${m.handle}`, m.location || "", m.gear ? m.gear.split("·")[0].trim() : ""].filter(Boolean).join(" · "))}</span>
         </div>
-        <button type="button" class="btn ${m.isFollowing ? "btn-secondary" : "btn-primary"} btn-sm" data-rail-follow="${esc(m.handle)}">${m.isFollowing ? "Following" : "Follow"}</button>
-      </div>
+        <span class="index-count">${m.publicProjectCount} ${m.publicProjectCount === 1 ? "proj" : "projs"}</span>
+      </a>
     `).join("");
   }
 
@@ -2417,7 +2306,7 @@
     state.feedFilter = chip.dataset.feedFilter || "all";
     renderGallery();
   });
-  el.projectGrid.addEventListener("click", async (e) => {
+  el.projectGrid.addEventListener("click", (e) => {
     const playBtn = e.target.closest("[data-feed-play]");
     if (playBtn) {
       e.stopPropagation();
@@ -2433,90 +2322,13 @@
       }
       return;
     }
-    const followBtn = e.target.closest("[data-feed-follow]");
-    if (followBtn) {
-      e.stopPropagation();
-      const handle = followBtn.dataset.feedFollow;
-      const res = await toggleFollow(handle);
-      if (res) {
-        const key = handle.toLowerCase();
-        for (const m of state.profiles) {
-          if ((m.handle || "").toLowerCase() === key) m.isFollowing = Boolean(res.isFollowing);
-        }
-        renderHeroIndex();
-        renderGallery();
-      }
-      return;
-    }
-    const voteBtn = e.target.closest("[data-feed-vote]");
-    if (voteBtn) {
-      e.stopPropagation();
-      if (!requireSignedIn("Sign in to vote on a mix version.")) return;
-      const pid = voteBtn.dataset.feedVote;
-      const tid = voteBtn.dataset.tid;
-      const vid = voteBtn.dataset.vid;
-      try {
-        const res = await api(`/api/projects/${encodeURIComponent(pid)}/tracks/${encodeURIComponent(tid)}/versions/${encodeURIComponent(vid)}/vote`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ key: "" }),
-        });
-        if (res?.project) {
-          const idx = state.projects.findIndex((x) => x.id === pid);
-          if (idx >= 0) state.projects[idx] = { ...state.projects[idx], ...res.project };
-          if (state.activeProject?.id === pid) state.activeProject = res.project;
-          renderGallery();
-        }
-        toast(res.voted ? "Vote added" : "Vote removed");
-      } catch (err) { toast(err.message); }
-      return;
-    }
-    const repostBtn = e.target.closest("[data-feed-repost]");
-    if (repostBtn) {
-      e.stopPropagation();
-      if (!requireSignedIn("Sign in to repost projects.")) return;
-      const pid = repostBtn.dataset.feedRepost;
-      try {
-        const res = await api(`/api/projects/${encodeURIComponent(pid)}/repost`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({}),
-        });
-        if (res?.project) {
-          const idx = state.projects.findIndex((x) => x.id === pid);
-          if (idx >= 0) state.projects[idx] = { ...state.projects[idx], ...res.project };
-          if (state.activeProject?.id === pid) state.activeProject = res.project;
-          renderGallery();
-        }
-        toast(res.reposted ? "Reposted to your followers" : "Repost removed");
-      } catch (err) { toast(err.message); }
-      return;
-    }
-    const openBtn = e.target.closest("[data-feed-open]");
-    if (openBtn) {
-      e.stopPropagation();
-      navigate(`#/p/${openBtn.dataset.feedOpen}`);
-      return;
-    }
-    const shareBtn = e.target.closest("[data-feed-share]");
-    if (shareBtn) {
-      e.stopPropagation();
-      const pid = shareBtn.dataset.feedShare;
-      const proj = state.projects.find((p) => p.id === pid);
-      const url = proj?.shareKey
-        ? `${window.location.origin}/p/${encodeURIComponent(pid)}?k=${encodeURIComponent(proj.shareKey)}`
-        : `${window.location.origin}/p/${encodeURIComponent(pid)}`;
-      if (await copyText(url)) toast("Link copied");
-      else window.prompt("Copy this link:", url);
-      return;
-    }
     if (e.target.closest(".profile-link")) return;
-    const c = e.target.closest(".feed-post, .ledger-row, .project-card");
+    const c = e.target.closest(".ledger-row, .project-card");
     if (c) navigate(`#/p/${c.dataset.pid}`);
   });
   el.projectGrid.addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && !e.target.closest("a, button")) {
-      const c = e.target.closest(".feed-post, .ledger-row, .project-card");
+      const c = e.target.closest(".ledger-row, .project-card");
       if (c) { e.preventDefault(); navigate(`#/p/${c.dataset.pid}`); }
     }
   });
@@ -3192,32 +3004,8 @@
     }
   });
 
-  // Feed composer & right-rail actions
+  // Hero actions & scroll-linked hairline
   el.heroNewBtn?.addEventListener("click", () => openProjectModal());
-  el.composerPrompt?.addEventListener("click", () => openProjectModal());
-  el.socialSelfCard?.addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-self-action]");
-    if (!btn) return;
-    const act = btn.dataset.selfAction;
-    if (act === "signin") openAuthModal("login");
-    else if (act === "register") openAuthModal("register");
-    else if (act === "edit") openEditProfileModal();
-  });
-  el.heroIndexList?.addEventListener("click", async (e) => {
-    const btn = e.target.closest("[data-rail-follow]");
-    if (!btn) return;
-    e.stopPropagation();
-    const handle = btn.dataset.railFollow;
-    const res = await toggleFollow(handle);
-    if (res) {
-      const key = handle.toLowerCase();
-      for (const m of state.profiles) {
-        if ((m.handle || "").toLowerCase() === key) m.isFollowing = Boolean(res.isFollowing);
-      }
-      renderHeroIndex();
-      renderGallery();
-    }
-  });
   el.heroFeature?.addEventListener("click", (e) => {
     if (e.target.closest(".profile-link")) return;
     const frame = e.target.closest("[data-open-pid]");
