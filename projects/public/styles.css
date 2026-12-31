@@ -329,7 +329,7 @@ main:not([hidden]) .reveal {
 
 .hero-feature {
   width: 100%;
-  margin-top: 30px;
+  margin-top: 18px;
 }
 
 .feature-frame {
@@ -470,6 +470,7 @@ main:not([hidden]) .reveal {
 .ledger-row:hover { background: var(--color-surface-hover); border-bottom-color: var(--color-ink); }
 
 .ledger-thumb {
+  position: relative;
   width: 60px;
   aspect-ratio: 1 / 1;
   border-radius: var(--radius-sm);
@@ -479,9 +480,26 @@ main:not([hidden]) .reveal {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .ledger-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; background: var(--color-surface); }
+
+.ledger-thumb .thumb-play-btn {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 28px;
+  height: 28px;
+  opacity: 0.88;
+  border-color: var(--color-ink);
+}
+
+.ledger-row:hover .ledger-thumb .thumb-play-btn,
+.ledger-thumb .thumb-play-btn:focus-visible,
+.ledger-thumb .thumb-play-btn.is-playing {
+  opacity: 1;
+}
 
 .ledger-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .ledger-row-title {

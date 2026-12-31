@@ -358,6 +358,13 @@
     el.profileBtn.hidden = !signedIn;
     if (el.navDmLink) el.navDmLink.hidden = !signedIn;
     if (el.notifBtn) el.notifBtn.hidden = !signedIn;
+    const followTab = $('[data-view="following"]', el.galleryTabs);
+    const mineTab = $('[data-view="mine"]', el.galleryTabs);
+    if (followTab) followTab.hidden = !signedIn;
+    if (mineTab) mineTab.hidden = !signedIn;
+    if (!signedIn && (state.view === "following" || state.view === "mine")) {
+      state.view = "all";
+    }
     if (signedIn) {
       syncHeaderAvatar(state.currentProfile);
       el.menuHandle.textContent = `@${state.account.handle}`;
@@ -578,12 +585,13 @@
     }
 
     const playBtnHtml = hasPlayable
-      ? `<button type="button" class="feed-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
+      ? `<button type="button" class="feed-play-btn thumb-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
       : "";
 
     return `<div class="ledger-row" data-pid="${esc(p.id)}" role="button" tabindex="0">
       <div class="ledger-thumb">
         ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title.slice(0, 1))}</span>`}
+        ${playBtnHtml}
       </div>
       <div class="ledger-main">
         <div class="ledger-row-head">
@@ -602,8 +610,7 @@
       </div>
       <div class="ledger-end">
         ${waveHtml}
-        ${playBtnHtml}
-        <span class="vis-pill${p.visibility === "public" ? " public" : ""}">${esc(p.visibility)}</span>
+        ${p.visibility !== "public" ? `<span class="vis-pill">${esc(p.visibility)}</span>` : ""}
       </div>
     </div>`;
   }
