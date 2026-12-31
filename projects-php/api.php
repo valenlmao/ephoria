@@ -596,6 +596,25 @@ function add_notification(string $recipient, string $actor, string $type, string
     write_notifications($ndb);
 }
 
+function notify_mentions(string $text, string $actor, string $contextTitle, string $link, array $excludeLower = []): void {
+    if ($text === '' || !preg_match_all('/(?:^|[^a-zA-Z0-9._-])@([a-zA-Z0-9._-]{3,24})\b/', $text, $m)) return;
+    $adb = read_accounts();
+    $known = [];
+    foreach ($adb['accounts'] ?? [] as $acc) {
+        $h = (string)($acc['handle'] ?? '');
+        if ($h !== '') $known[strtolower($h)] = $h;
+    }
+    $sent = array_flip(array_map('strtolower', $excludeLower));
+    $sent[strtolower($actor)] = true;
+    foreach ($m[1] as $rawHandle) {
+        $key = strtolower($rawHandle);
+        if (isset($sent[$key]) || !isset($known[$key])) continue;
+        $sent[$key] = true;
+        add_notification($known[$key], $actor, 'mention', '@' . $actor . ' mentioned you in ' . $contextTitle, $text, $link);
+        if (count($sent) >= 12) break;
+    }
+}
+
 function read_messages(): array {
     global $DATA_DIR;
     $path = $DATA_DIR . '/messages.json';
@@ -1068,6 +1087,9 @@ if ($method === 'POST' && $path === '/api/projects') {
     foreach ($contributors as $ch) {
         add_notification($ch, $owner, 'contributor', "@$owner tagged you as a contributor", $project['title'], '#/p/' . $project['id']);
     }
+    if ($description !== '') {
+        notify_mentions($description, $owner, $project['title'], '#/p/' . $project['id'], $contributors);
+    }
     json_out(201, ['project' => summarize_project($project)]);
 }
 
@@ -1351,8 +1373,21 @@ if ($method === 'POST' && preg_match('#^/api/projects/([^/]+)/tracks/([^/]+)/com
     if ($tIdx === null) json_out(404, ['error' => 'Track not found.']);
     $text = sanitize_text($b['body'] ?? $b['text'] ?? '', 1000);
     if ($text === '') json_out(400, ['error' => 'Note cannot be empty.']);
+    $commentsList = is_array($proj['tracks'][$tIdx]['comments'] ?? null) ? $proj['tracks'][$tIdx]['comments'] : [];
+    $rawParentId = is_string($b['parentId'] ?? null) ? trim($b['parentId']) : '';
+    $parentId = null;
+    $parentAuthor = '';
+    if ($rawParentId !== '') {
+        foreach ($commentsList as $existingCm) {
+            if (($existingCm['id'] ?? '') === $rawParentId) {
+                $parentId = !empty($existingCm['parentId']) ? (string)$existingCm['parentId'] : $rawParentId;
+                $parentAuthor = (string)($existingCm['author'] ?? '');
+                break;
+            }
+        }
+    }
     $rawTs = $b['timestamp'] ?? $b['timeSec'] ?? null;
-    $ts = ($rawTs !== null && $rawTs !== '' && is_numeric($rawTs))
+    $ts = ($parentId === null && $rawTs !== null && $rawTs !== '' && is_numeric($rawTs))
         ? max(0, min(7200, (int)floor((float)$rawTs)))
         : null;
     $comment = [
@@ -1360,6 +1395,7 @@ if ($method === 'POST' && preg_match('#^/api/projects/([^/]+)/tracks/([^/]+)/com
         'author' => $u['handle'],
         'body' => $text,
         'timestamp' => $ts,
+        'parentId' => $parentId,
         'createdAt' => iso_now(),
     ];
     if (!isset($proj['tracks'][$tIdx]['comments']) || !is_array($proj['tracks'][$tIdx]['comments'])) {
@@ -1368,7 +1404,14 @@ if ($method === 'POST' && preg_match('#^/api/projects/([^/]+)/tracks/([^/]+)/com
     $proj['tracks'][$tIdx]['comments'][] = $comment;
     $proj['updatedAt'] = iso_now();
     write_db($db);
-    add_notification((string)$proj['owner'], $u['handle'], 'comment', '@' . $u['handle'] . ' left a note on ' . ($proj['tracks'][$tIdx]['title'] ?? 'track'), $text, '#/p/' . $proj['id']);
+    $trackTitle = (string)($proj['tracks'][$tIdx]['title'] ?? 'track');
+    $notified = [(string)$proj['owner']];
+    if ($parentId !== null && $parentAuthor !== '' && strtolower($parentAuthor) !== strtolower((string)$proj['owner'])) {
+        add_notification($parentAuthor, $u['handle'], 'reply', '@' . $u['handle'] . ' replied to your note on ' . $trackTitle, $text, '#/p/' . $proj['id']);
+        $notified[] = $parentAuthor;
+    }
+    add_notification((string)$proj['owner'], $u['handle'], 'comment', '@' . $u['handle'] . ($parentId !== null ? ' replied on ' : ' left a note on ') . $trackTitle, $text, '#/p/' . $proj['id']);
+    notify_mentions($text, $u['handle'], $trackTitle, '#/p/' . $proj['id'], $notified);
     json_out(201, ['project' => summarize_project($proj), 'comment' => $comment]);
 }
 
@@ -1399,7 +1442,7 @@ if ($method === 'DELETE' && preg_match('#^/api/projects/([^/]+)/tracks/([^/]+)/c
     if (strtolower((string)$comments[$cIdx]['author']) !== $actor && strtolower((string)$proj['owner']) !== $actor) {
         json_out(403, ['error' => 'Only the comment author or project owner can delete this note.']);
     }
-    array_splice($comments, $cIdx, 1);
+    $comments = array_values(array_filter($comments, static fn($cm) => ($cm['id'] ?? '') !== $cid && ($cm['parentId'] ?? '') !== $cid));
     write_db($db);
     json_out(200, ['project' => summarize_project($proj)]);
 }

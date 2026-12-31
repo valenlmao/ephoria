@@ -249,6 +249,11 @@
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
+  function renderMentions(s) {
+    return esc(s).replace(/(^|[^a-zA-Z0-9._-])@([a-zA-Z0-9._-]{3,24})\b/g, (_, pre, h) =>
+      `${pre}<a href="#/u/${encodeURIComponent(h)}" class="profile-link">@${h}</a>`
+    );
+  }
   function safeUrl(raw) {
     try { const u = new URL(raw); return u.protocol === "http:" || u.protocol === "https:" ? u.href : "#"; } catch { return "#"; }
   }
@@ -907,17 +912,50 @@
                </div>
              </form>
              <div class="comment-list">
-               ${(tr.comments || []).map((c) => {
-                 const canDel = c.author.toLowerCase() === state.user.toLowerCase() || isOwner;
-                 return `<div class="comment-row" data-cid="${esc(c.id || "")}">
-                   <div class="comment-meta">
-                     <a href="#/u/${encodeURIComponent(c.author)}" class="comment-author profile-link">${esc(c.author)}</a>
-                     ${c.timestamp !== null && c.timestamp !== undefined ? `<button type="button" class="ts-btn" data-action="jump" data-sec="${c.timestamp}">@${fmtTime(c.timestamp)}</button>` : ""}
-                     ${canDel ? `<button type="button" class="text-btn" data-action="del-comment" data-cid="${esc(c.id)}">Delete</button>` : ""}
-                   </div>
-                   <p class="comment-text">${esc(c.body)}</p>
-                 </div>`;
-               }).join("") || `<p class="notes-box">No notes yet.</p>`}
+               ${(() => {
+                 const allComments = tr.comments || [];
+                 const topLevel = allComments.filter((c) => !c.parentId);
+                 const repliesMap = new Map();
+                 for (const c of allComments) {
+                   if (!c.parentId) continue;
+                   if (!repliesMap.has(c.parentId)) repliesMap.set(c.parentId, []);
+                   repliesMap.get(c.parentId).push(c);
+                 }
+                 return topLevel.map((c) => {
+                   const canDel = c.author.toLowerCase() === state.user.toLowerCase() || isOwner;
+                   const replies = repliesMap.get(c.id) || [];
+                   const repliesHtml = replies.length
+                     ? `<div class="comment-replies">${replies.map((r) => {
+                         const canDelReply = r.author.toLowerCase() === state.user.toLowerCase() || isOwner;
+                         return `<div class="comment-reply" data-cid="${esc(r.id || "")}">
+                           <div class="comment-meta">
+                             <span class="reply-arrow" aria-hidden="true">↳</span>
+                             <a href="#/u/${encodeURIComponent(r.author)}" class="comment-author profile-link">${esc(r.author)}</a>
+                             ${canDelReply ? `<button type="button" class="text-btn" data-action="del-comment" data-cid="${esc(r.id)}">Delete</button>` : ""}
+                           </div>
+                           <p class="comment-text">${renderMentions(r.body)}</p>
+                         </div>`;
+                       }).join("")}</div>`
+                     : "";
+                   return `<div class="comment-row" data-cid="${esc(c.id || "")}">
+                     <div class="comment-meta">
+                       <a href="#/u/${encodeURIComponent(c.author)}" class="comment-author profile-link">${esc(c.author)}</a>
+                       ${c.timestamp !== null && c.timestamp !== undefined ? `<button type="button" class="ts-btn" data-action="jump" data-sec="${c.timestamp}">@${fmtTime(c.timestamp)}</button>` : ""}
+                       <button type="button" class="text-btn" data-action="reply-comment" data-cid="${esc(c.id)}" data-author="${esc(c.author)}">Reply</button>
+                       ${canDel ? `<button type="button" class="text-btn" data-action="del-comment" data-cid="${esc(c.id)}">Delete</button>` : ""}
+                     </div>
+                     <p class="comment-text">${renderMentions(c.body)}</p>
+                     ${repliesHtml}
+                     <form class="reply-form-wrap" data-reply-for="${esc(c.id)}" hidden>
+                       <input type="text" class="input reply-input" placeholder="Reply to @${esc(c.author)}…" maxlength="1000" required />
+                       <div class="reply-form-actions">
+                         <button type="button" class="text-btn" data-action="reply-cancel" data-cid="${esc(c.id)}">Cancel</button>
+                         <button type="submit" class="btn btn-primary btn-sm">Reply</button>
+                       </div>
+                     </form>
+                   </div>`;
+                 }).join("") || `<p class="notes-box">No notes yet.</p>`;
+               })()}
              </div>
            </div>
          </section>`
@@ -945,7 +983,7 @@
           </div>
           <h1 class="proj-title">${esc(p.title)}</h1>
           ${contribsHtml}
-          ${p.description ? `<p class="proj-desc">${esc(p.description)}</p>` : ""}
+          ${p.description ? `<p class="proj-desc">${renderMentions(p.description)}</p>` : ""}
           ${linksHtml}
           <div class="proj-actions">
             ${tr ? `<button type="button" class="btn btn-primary" data-action="play-all">Play all</button>` : ""}
@@ -1011,6 +1049,26 @@
         renderProject();
         toast("Note added");
       } catch (err) { toast(err.message); }
+    });
+    $$(".reply-form-wrap", el.projectContent).forEach((form) => {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!requireSignedIn("Sign in to reply to a note.")) return;
+        const parentId = form.dataset.replyFor;
+        const input = $(".reply-input", form);
+        const text = input?.value.trim() || "";
+        if (!text) return;
+        try {
+          const res = await api(`/api/projects/${p.id}/tracks/${tr.id}/comments`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ author: state.user, body: text, parentId, key: state.activeShareKey }),
+          });
+          state.activeProject = res.project;
+          renderProject();
+          toast("Reply added");
+        } catch (err) { toast(err.message); }
+      });
     });
   }
 
@@ -1442,6 +1500,17 @@
         if (state.activeTrackId === act.dataset.tid) state.activeTrackId = p.tracks[0]?.id || null;
         renderProject();
         toast("Track removed");
+      } else if (a === "reply-comment") {
+        if (!requireSignedIn("Sign in to reply to a note.")) return;
+        $$(".reply-form-wrap", el.projectContent).forEach((f) => { f.hidden = f.dataset.replyFor !== act.dataset.cid; });
+        const form = $(`.reply-form-wrap[data-reply-for="${CSS.escape(act.dataset.cid)}"]`, el.projectContent);
+        if (form) {
+          form.hidden = false;
+          $(".reply-input", form)?.focus();
+        }
+      } else if (a === "reply-cancel") {
+        const form = $(`.reply-form-wrap[data-reply-for="${CSS.escape(act.dataset.cid)}"]`, el.projectContent);
+        if (form) form.hidden = true;
       } else if (a === "del-comment") {
         const tr = activeTrack();
         const res = await api(`/api/projects/${p.id}/tracks/${tr.id}/comments/${act.dataset.cid}?user=${encodeURIComponent(state.user)}`, { method: "DELETE" });

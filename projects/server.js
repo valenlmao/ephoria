@@ -496,6 +496,33 @@ function addNotification({ recipient, actor, type, title, body = "", link = "#/"
   writeNotifications(ndb);
 }
 
+function notifyMentions({ text, actor, contextTitle, link = "#/", excludeLower = [] }) {
+  if (!text) return;
+  const matches = [...String(text).matchAll(/(?:^|[^a-zA-Z0-9._-])@([a-zA-Z0-9._-]{3,24})\b/g)];
+  if (!matches.length) return;
+  const adb = readAccounts();
+  const known = new Map();
+  for (const acc of adb.accounts || []) {
+    if (acc?.handle) known.set(String(acc.handle).toLowerCase(), acc.handle);
+  }
+  const sent = new Set(excludeLower.map((h) => String(h || "").toLowerCase()));
+  sent.add(String(actor || "").toLowerCase());
+  for (const m of matches) {
+    const key = m[1].toLowerCase();
+    if (sent.has(key) || !known.has(key)) continue;
+    sent.add(key);
+    addNotification({
+      recipient: known.get(key),
+      actor,
+      type: "mention",
+      title: `@${actor} mentioned you in ${contextTitle}`,
+      body: text,
+      link,
+    });
+    if (sent.size >= 12) break;
+  }
+}
+
 function readMessages() {
   if (!fs.existsSync(MESSAGES_PATH)) return { messages: [] };
   try {
@@ -898,6 +925,9 @@ app.post("/api/projects", requireAuth, (req, res) => {
       link: `#/p/${project.id}`,
     });
   }
+  if (description) {
+    notifyMentions({ text: description, actor: owner, contextTitle: project.title, link: `#/p/${project.id}`, excludeLower: contributors });
+  }
   res.status(201).json({ project: summarize(project) });
 });
 
@@ -1125,7 +1155,18 @@ app.post("/api/projects/:id/tracks/:trackId/comments", requireAuth, (req, res) =
   if (!track) return res.status(404).json({ error: "Track not found." });
   const text = sanitizeText(req.body?.body, 1000);
   if (!text) return res.status(400).json({ error: "Note cannot be empty." });
-  const ts = req.body?.timestamp !== null && req.body?.timestamp !== undefined && req.body?.timestamp !== ""
+  const commentsList = Array.isArray(track.comments) ? track.comments : [];
+  const rawParentId = typeof req.body?.parentId === "string" ? req.body.parentId.trim() : "";
+  let parentId = null;
+  let parentAuthor = "";
+  if (rawParentId) {
+    const existing = commentsList.find((c) => c.id === rawParentId);
+    if (existing) {
+      parentId = existing.parentId ? String(existing.parentId) : rawParentId;
+      parentAuthor = String(existing.author || "");
+    }
+  }
+  const ts = parentId === null && req.body?.timestamp !== null && req.body?.timestamp !== undefined && req.body?.timestamp !== ""
     ? Math.max(0, Math.min(7200, Math.floor(Number(req.body.timestamp) || 0)))
     : null;
   const comment = {
@@ -1133,19 +1174,33 @@ app.post("/api/projects/:id/tracks/:trackId/comments", requireAuth, (req, res) =
     author: req.authUser.handle,
     body: text,
     timestamp: ts,
+    parentId,
     createdAt: new Date().toISOString(),
   };
   if (!Array.isArray(track.comments)) track.comments = [];
   track.comments.push(comment);
   writeDb(db);
+  const notified = [project.owner];
+  if (parentId && parentAuthor && parentAuthor.toLowerCase() !== String(project.owner || "").toLowerCase()) {
+    addNotification({
+      recipient: parentAuthor,
+      actor: req.authUser.handle,
+      type: "reply",
+      title: `@${req.authUser.handle} replied to your note on ${track.title}`,
+      body: text,
+      link: `#/p/${project.id}`,
+    });
+    notified.push(parentAuthor);
+  }
   addNotification({
     recipient: project.owner,
     actor: req.authUser.handle,
     type: "comment",
-    title: `@${req.authUser.handle} left a note on ${track.title}`,
+    title: `@${req.authUser.handle} ${parentId ? "replied on" : "left a note on"} ${track.title}`,
     body: text,
     link: `#/p/${project.id}`,
   });
+  notifyMentions({ text, actor: req.authUser.handle, contextTitle: track.title, link: `#/p/${project.id}`, excludeLower: notified });
   res.status(201).json({ project: summarize(project), comment });
 });
 
@@ -1161,7 +1216,7 @@ app.delete("/api/projects/:id/tracks/:trackId/comments/:commentId", requireAuth,
   if (target.author.toLowerCase() !== user && (project.owner || "").toLowerCase() !== user) {
     return res.status(403).json({ error: "Cannot delete this note." });
   }
-  track.comments = track.comments.filter((c) => c.id !== target.id);
+  track.comments = track.comments.filter((c) => c.id !== target.id && c.parentId !== target.id);
   writeDb(db);
   res.json({ project: summarize(project) });
 });
