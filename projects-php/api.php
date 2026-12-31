@@ -688,14 +688,19 @@ function summarize_project(array $project): array {
             $tr['title'] = censor_text((string)($tr['title'] ?? ''));
             if (isset($tr['notes'])) $tr['notes'] = censor_text((string)$tr['notes']);
             if (is_array($tr['versions'] ?? null)) {
-                foreach ($tr['versions'] as $ver) {
+                foreach ($tr['versions'] as &$ver) {
                     if (!is_array($ver)) continue;
+                    $ver['votes'] = array_values(array_unique(array_filter(array_map(
+                        static fn($vh) => strtolower(trim((string)$vh)),
+                        is_array($ver['votes'] ?? null) ? $ver['votes'] : []
+                    ))));
                     $ts = strtotime((string)($ver['createdAt'] ?? '')) ?: 0;
                     if ($ts >= $latestVerTs && !empty($ver['label'])) {
                         $latestVerTs = $ts;
                         $latestVerLabel = censor_text((string)$ver['label']);
                     }
                 }
+                unset($ver);
             }
             if (is_array($tr['comments'] ?? null)) {
                 foreach ($tr['comments'] as &$cm) {
@@ -732,8 +737,18 @@ function summarize_project(array $project): array {
     } else {
         $activityText = 'created project';
     }
+    $cleanReposts = [];
+    foreach (is_array($project['reposts'] ?? null) ? $project['reposts'] : [] as $rp) {
+        if (!is_array($rp) || empty($rp['handle'])) continue;
+        $cleanReposts[] = [
+            'handle' => (string)$rp['handle'],
+            'note' => censor_text((string)($rp['note'] ?? '')),
+            'createdAt' => (string)($rp['createdAt'] ?? ''),
+        ];
+    }
     $project['contributors'] = is_array($project['contributors'] ?? null) ? $project['contributors'] : [];
     $project['contributorRoles'] = (object)$cleanRoles;
+    $project['reposts'] = $cleanReposts;
     $project['latestVersionLabel'] = $latestVerLabel;
     $project['activityText'] = $activityText;
     $project['commentCount'] = $commentCount;
@@ -1024,14 +1039,28 @@ if ($method === 'GET' && $path === '/api/projects') {
                 if (isset($followed[strtolower((string)$ch)])) { $hasFollowedContrib = true; break; }
             }
         }
-        $isFol = $user !== '' && $isPub && (isset($followed[$owner]) || $hasFollowedContrib);
+        $followedRepost = null;
+        if ($user !== '' && $isPub && !empty($p['reposts']) && is_array($p['reposts'])) {
+            foreach ($p['reposts'] as $rp) {
+                $rh = strtolower((string)($rp['handle'] ?? ''));
+                if ($rh !== '' && isset($followed[$rh])) {
+                    $followedRepost = $rp;
+                }
+            }
+        }
+        $isFol = $user !== '' && $isPub && (isset($followed[$owner]) || $hasFollowedContrib || $followedRepost !== null);
         if ($isPub || $isMine) $allCount++;
         if ($isFol) $followingCount++;
         if ($isMine) $mineCount++;
         if ($isPub) $publicCount++;
 
         if ($view === 'mine' && $isMine) $list[] = $p;
-        elseif ($view === 'following' && $isFol) $list[] = $p;
+        elseif ($view === 'following' && $isFol) {
+            if (!isset($followed[$owner]) && !$hasFollowedContrib && $followedRepost !== null) {
+                $p['repostedBy'] = $followedRepost;
+            }
+            $list[] = $p;
+        }
         elseif ($view === 'public' && $isPub) $list[] = $p;
         elseif ($view !== 'mine' && $view !== 'following' && $view !== 'public' && ($isPub || $isMine)) $list[] = $p;
     }
@@ -1349,6 +1378,89 @@ if (preg_match('#^/api/projects/([^/]+)/tracks/([^/]+)$#', $path, $m)) {
         write_db($db);
         json_out(200, ['project' => summarize_project($proj)]);
     }
+}
+
+// Project Repost toggle
+if ($method === 'POST' && preg_match('#^/api/projects/([^/]+)/repost$#', $path, $m)) {
+    $u = require_auth();
+    $pid = urldecode($m[1]);
+    $db = read_db();
+    $pIdx = null;
+    foreach ($db['projects'] as $i => $pr) {
+        if (($pr['id'] ?? '') === $pid) { $pIdx = $i; break; }
+    }
+    if ($pIdx === null) json_out(404, ['error' => 'Project not found.']);
+    $proj = &$db['projects'][$pIdx];
+    if (($proj['visibility'] ?? 'private') !== 'public') {
+        json_out(403, ['error' => 'Only public projects can be reposted.']);
+    }
+    $b = read_json_body();
+    $note = sanitize_text($b['note'] ?? '', 140);
+    $meKey = strtolower($u['handle']);
+    $reposts = is_array($proj['reposts'] ?? null) ? $proj['reposts'] : [];
+    $existingIdx = null;
+    foreach ($reposts as $idx => $rp) {
+        if (strtolower((string)($rp['handle'] ?? '')) === $meKey) { $existingIdx = $idx; break; }
+    }
+    if ($existingIdx !== null) {
+        array_splice($reposts, $existingIdx, 1);
+        $reposted = false;
+    } else {
+        $reposts[] = ['handle' => $u['handle'], 'note' => $note, 'createdAt' => iso_now()];
+        $reposted = true;
+    }
+    $proj['reposts'] = $reposts;
+    write_db($db);
+    if ($reposted) {
+        add_notification((string)$proj['owner'], $u['handle'], 'repost', '@' . $u['handle'] . ' reposted ' . ($proj['title'] ?? 'your project'), $note, '#/p/' . $proj['id']);
+    }
+    json_out(200, ['project' => summarize_project($proj), 'reposted' => $reposted, 'repostCount' => count($reposts)]);
+}
+
+// Mix Version Vote toggle
+if ($method === 'POST' && preg_match('#^/api/projects/([^/]+)/tracks/([^/]+)/versions/([^/]+)/vote$#', $path, $m)) {
+    $u = require_auth();
+    $pid = urldecode($m[1]);
+    $tid = urldecode($m[2]);
+    $vid = urldecode($m[3]);
+    $db = read_db();
+    $pIdx = null; $tIdx = null; $vIdx = null;
+    foreach ($db['projects'] as $i => $pr) {
+        if (($pr['id'] ?? '') === $pid) { $pIdx = $i; break; }
+    }
+    if ($pIdx === null) json_out(404, ['error' => 'Project not found.']);
+    $proj = &$db['projects'][$pIdx];
+    $b = read_json_body();
+    if (!can_view_project($proj, $u['handle'], (string)($b['key'] ?? ''))) {
+        json_out(403, ['error' => 'Access denied.']);
+    }
+    foreach ($proj['tracks'] as $j => $tr) {
+        if (($tr['id'] ?? '') === $tid) { $tIdx = $j; break; }
+    }
+    if ($tIdx === null) json_out(404, ['error' => 'Track not found.']);
+    foreach ($proj['tracks'][$tIdx]['versions'] ?? [] as $k => $ver) {
+        if (($ver['id'] ?? '') === $vid) { $vIdx = $k; break; }
+    }
+    if ($vIdx === null) json_out(404, ['error' => 'Version not found.']);
+    $meKey = strtolower($u['handle']);
+    $votes = is_array($proj['tracks'][$tIdx]['versions'][$vIdx]['votes'] ?? null)
+        ? array_values(array_map('strtolower', $proj['tracks'][$tIdx]['versions'][$vIdx]['votes']))
+        : [];
+    if (in_array($meKey, $votes, true)) {
+        $votes = array_values(array_filter($votes, static fn($v) => $v !== $meKey));
+        $voted = false;
+    } else {
+        $votes[] = $meKey;
+        $voted = true;
+    }
+    $proj['tracks'][$tIdx]['versions'][$vIdx]['votes'] = $votes;
+    write_db($db);
+    if ($voted) {
+        $verLabel = (string)($proj['tracks'][$tIdx]['versions'][$vIdx]['label'] ?? 'version');
+        $trTitle = (string)($proj['tracks'][$tIdx]['title'] ?? 'track');
+        add_notification((string)$proj['owner'], $u['handle'], 'vote', '@' . $u['handle'] . ' voted for ' . $verLabel . ' on ' . $trTitle, '', '#/p/' . $proj['id']);
+    }
+    json_out(200, ['project' => summarize_project($proj), 'voted' => $voted, 'voteCount' => count($votes)]);
 }
 
 // Track comments POST

@@ -533,8 +533,10 @@
   function projectLedgerRowHtml(p) {
     const ownerHandle = p.owner || p.artist || "unknown";
     const isFeed = state.view === "following";
-    const ago = isFeed ? relTime(p.updatedAt || p.createdAt) : "";
-    const actText = isFeed && p.activityText ? `<span class="feed-badge">${esc(p.activityText)}</span>` : "";
+    const ago = isFeed ? relTime(p.repostedBy?.createdAt || p.updatedAt || p.createdAt) : "";
+    const actText = isFeed && p.repostedBy
+      ? `<span class="feed-badge">reposted by @${esc(p.repostedBy.handle)}</span>`
+      : (isFeed && p.activityText ? `<span class="feed-badge">${esc(p.activityText)}</span>` : "");
     const hasPlayable = Array.isArray(p.tracks) && p.tracks.some((t) => activeVersion(t)?.url);
     const isPlayingThis = state.isPlaying && state.playingProject?.id === p.id;
     const playBtnHtml = hasPlayable
@@ -820,8 +822,17 @@
                <div class="deck-track-meta">${[tr.bpm ? `${tr.bpm} BPM` : "", tr.key || "", ver.label].filter(Boolean).map(esc).join(" · ")}</div>
              </div>
              <div class="version-bar">
-               ${(tr.versions || []).map((v) => `<button type="button" class="ver-pill${v.id === ver.id ? " active" : ""}" data-action="switch-ver" data-vid="${esc(v.id)}">${esc(v.label)}</button>`).join("")}
+               ${(tr.versions || []).map((v) => {
+                 const vc = Array.isArray(v.votes) ? v.votes.length : 0;
+                 return `<button type="button" class="ver-pill${v.id === ver.id ? " active" : ""}" data-action="switch-ver" data-vid="${esc(v.id)}">${esc(v.label)}${vc ? ` · ${vc}` : ""}</button>`;
+               }).join("")}
                ${(tr.versions || []).length > 1 ? `<button type="button" class="ver-pill" data-action="ab-toggle" title="A/B compare (V)">A/B</button>` : ""}
+               ${(() => {
+                 const meKey = state.user.toLowerCase();
+                 const votes = Array.isArray(ver.votes) ? ver.votes : [];
+                 const voted = meKey && votes.includes(meKey);
+                 return `<button type="button" class="ver-pill${voted ? " active" : ""}" data-action="vote-ver" data-vid="${esc(ver.id)}" title="Vote for this mix version">▲ ${votes.length}</button>`;
+               })()}
                ${isOwner ? `<button type="button" class="ver-pill" data-action="add-ver">+ Version</button>` : ""}
              </div>
            </div>
@@ -988,6 +999,12 @@
           <div class="proj-actions">
             ${tr ? `<button type="button" class="btn btn-primary" data-action="play-all">Play all</button>` : ""}
             <button type="button" class="btn btn-secondary" data-action="share">Copy link</button>
+            ${p.visibility === "public" ? (() => {
+              const reposts = Array.isArray(p.reposts) ? p.reposts : [];
+              const meKey = state.user.toLowerCase();
+              const hasReposted = meKey && reposts.some((r) => String(r.handle || "").toLowerCase() === meKey);
+              return `<button type="button" class="btn ${hasReposted ? "btn-primary" : "btn-secondary"}" data-action="repost-proj">${hasReposted ? "Reposted" : "Repost"}${reposts.length ? ` (${reposts.length})` : ""}</button>`;
+            })() : ""}
             ${isOwner ? `<button type="button" class="btn btn-secondary" data-action="add-track">+ .mp3 track</button>` : ""}
             ${isOwner ? `<button type="button" class="btn btn-secondary" data-action="edit-proj">Edit</button>` : ""}
             ${isOwner ? `<button type="button" class="btn btn-secondary" data-action="del-proj">Delete</button>` : ""}
@@ -1500,6 +1517,32 @@
         if (state.activeTrackId === act.dataset.tid) state.activeTrackId = p.tracks[0]?.id || null;
         renderProject();
         toast("Track removed");
+      } else if (a === "vote-ver") {
+        if (!requireSignedIn("Sign in to vote on a mix version.")) return;
+        const tr = activeTrack();
+        if (!tr) return;
+        try {
+          const res = await api(`/api/projects/${p.id}/tracks/${tr.id}/versions/${act.dataset.vid}/vote`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ key: state.activeShareKey }),
+          });
+          state.activeProject = res.project;
+          renderProject();
+          toast(res.voted ? "Vote added" : "Vote removed");
+        } catch (err) { toast(err.message); }
+      } else if (a === "repost-proj") {
+        if (!requireSignedIn("Sign in to repost projects.")) return;
+        try {
+          const res = await api(`/api/projects/${p.id}/repost`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({}),
+          });
+          state.activeProject = res.project;
+          renderProject();
+          toast(res.reposted ? "Reposted to your followers" : "Repost removed");
+        } catch (err) { toast(err.message); }
       } else if (a === "reply-comment") {
         if (!requireSignedIn("Sign in to reply to a note.")) return;
         $$(".reply-form-wrap", el.projectContent).forEach((f) => { f.hidden = f.dataset.replyFor !== act.dataset.cid; });

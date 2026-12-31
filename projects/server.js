@@ -598,15 +598,19 @@ function summarize(project) {
   let latestCommentAuthor = "";
   const tracks = Array.isArray(project.tracks)
     ? project.tracks.map((tr) => {
-        if (Array.isArray(tr.versions)) {
-          for (const ver of tr.versions) {
-            const ts = ver?.createdAt ? new Date(ver.createdAt).getTime() || 0 : 0;
-            if (ts >= latestVerTs && ver?.label) {
-              latestVerTs = ts;
-              latestVerLabel = censorText(String(ver.label));
-            }
-          }
-        }
+        const versions = Array.isArray(tr.versions)
+          ? tr.versions.map((ver) => {
+              const ts = ver?.createdAt ? new Date(ver.createdAt).getTime() || 0 : 0;
+              if (ts >= latestVerTs && ver?.label) {
+                latestVerTs = ts;
+                latestVerLabel = censorText(String(ver.label));
+              }
+              const votes = Array.isArray(ver?.votes)
+                ? [...new Set(ver.votes.map((vh) => String(vh || "").trim().toLowerCase()).filter(Boolean))]
+                : [];
+              return { ...ver, votes };
+            })
+          : [];
         const comments = Array.isArray(tr.comments)
           ? tr.comments.map((cm) => {
               commentCount++;
@@ -626,6 +630,7 @@ function summarize(project) {
           ...tr,
           title: censorText(String(tr.title || "")),
           notes: tr.notes !== undefined ? censorText(String(tr.notes)) : tr.notes,
+          versions,
           comments,
         };
       })
@@ -637,6 +642,15 @@ function summarize(project) {
       if (cr) cleanRoles[String(k).toLowerCase()] = cr;
     }
   }
+  const cleanReposts = Array.isArray(project.reposts)
+    ? project.reposts
+        .filter((rp) => rp && rp.handle)
+        .map((rp) => ({
+          handle: String(rp.handle),
+          note: censorText(String(rp.note || "")),
+          createdAt: String(rp.createdAt || ""),
+        }))
+    : [];
   const createdTs = project.createdAt ? new Date(project.createdAt).getTime() || 0 : 0;
   let activityText = "created project";
   if (latestCommentTs > latestVerTs && latestCommentAuthor) {
@@ -655,6 +669,7 @@ function summarize(project) {
     tracks,
     contributors: Array.isArray(project.contributors) ? project.contributors : [],
     contributorRoles: cleanRoles,
+    reposts: cleanReposts,
     latestVersionLabel: latestVerLabel,
     activityText,
     commentCount,
@@ -844,14 +859,23 @@ app.get("/api/projects", (req, res) => {
   const isMineOrCollab = (p) => user && ((p.owner || "").toLowerCase() === user || isContributor(p, user));
   const isFollowingProj = (p) => user && p.visibility === "public" && (
     followedHandles.has((p.owner || "").toLowerCase()) ||
-    (Array.isArray(p.contributors) && p.contributors.some((c) => followedHandles.has(String(c || "").toLowerCase())))
+    (Array.isArray(p.contributors) && p.contributors.some((c) => followedHandles.has(String(c || "").toLowerCase()))) ||
+    (Array.isArray(p.reposts) && p.reposts.some((rp) => followedHandles.has(String(rp?.handle || "").toLowerCase())))
   );
 
   let list = db.projects.slice();
   if (view === "mine") {
     list = list.filter(isMineOrCollab);
   } else if (view === "following") {
-    list = list.filter(isFollowingProj);
+    list = list.filter(isFollowingProj).map((p) => {
+      const ownHit = followedHandles.has((p.owner || "").toLowerCase());
+      const contribHit = Array.isArray(p.contributors) && p.contributors.some((c) => followedHandles.has(String(c || "").toLowerCase()));
+      if (!ownHit && !contribHit && Array.isArray(p.reposts)) {
+        const rep = [...p.reposts].reverse().find((rp) => followedHandles.has(String(rp?.handle || "").toLowerCase()));
+        if (rep) return { ...p, repostedBy: rep };
+      }
+      return p;
+    });
   } else if (view === "public") {
     list = list.filter((p) => p.visibility === "public");
   } else {
@@ -1142,6 +1166,69 @@ app.post("/api/projects/:id/tracks/reorder", requireAuth, (req, res) => {
     writeDb(db);
   }
   res.json({ project: summarize(project) });
+});
+
+app.post("/api/projects/:id/repost", requireAuth, (req, res) => {
+  const db = readDb();
+  const project = db.projects.find((p) => p.id === req.params.id);
+  if (!project) return res.status(404).json({ error: "Project not found." });
+  if (project.visibility !== "public") return res.status(403).json({ error: "Only public projects can be reposted." });
+  const note = sanitizeText(req.body?.note || "", 140);
+  const meKey = req.authUser.handle.toLowerCase();
+  if (!Array.isArray(project.reposts)) project.reposts = [];
+  const idx = project.reposts.findIndex((rp) => String(rp?.handle || "").toLowerCase() === meKey);
+  let reposted = false;
+  if (idx >= 0) {
+    project.reposts.splice(idx, 1);
+  } else {
+    project.reposts.push({ handle: req.authUser.handle, note, createdAt: new Date().toISOString() });
+    reposted = true;
+  }
+  writeDb(db);
+  if (reposted) {
+    addNotification({
+      recipient: project.owner,
+      actor: req.authUser.handle,
+      type: "repost",
+      title: `@${req.authUser.handle} reposted ${project.title}`,
+      body: note,
+      link: `#/p/${project.id}`,
+    });
+  }
+  res.json({ project: summarize(project), reposted, repostCount: project.reposts.length });
+});
+
+app.post("/api/projects/:id/tracks/:trackId/versions/:versionId/vote", requireAuth, (req, res) => {
+  const db = readDb();
+  const project = db.projects.find((p) => p.id === req.params.id);
+  if (!project) return res.status(404).json({ error: "Project not found." });
+  if (!canView(project, req.authUser.handle, req.body?.key)) {
+    return res.status(403).json({ error: "Access denied." });
+  }
+  const track = (project.tracks || []).find((t) => t.id === req.params.trackId);
+  if (!track) return res.status(404).json({ error: "Track not found." });
+  const ver = (track.versions || []).find((v) => v.id === req.params.versionId);
+  if (!ver) return res.status(404).json({ error: "Version not found." });
+  const meKey = req.authUser.handle.toLowerCase();
+  const votes = Array.isArray(ver.votes) ? ver.votes.map((v) => String(v).toLowerCase()) : [];
+  let voted = false;
+  if (votes.includes(meKey)) {
+    ver.votes = votes.filter((v) => v !== meKey);
+  } else {
+    ver.votes = [...votes, meKey];
+    voted = true;
+  }
+  writeDb(db);
+  if (voted) {
+    addNotification({
+      recipient: project.owner,
+      actor: req.authUser.handle,
+      type: "vote",
+      title: `@${req.authUser.handle} voted for ${ver.label} on ${track.title}`,
+      link: `#/p/${project.id}`,
+    });
+  }
+  res.json({ project: summarize(project), voted, voteCount: ver.votes.length });
 });
 
 app.post("/api/projects/:id/tracks/:trackId/comments", requireAuth, (req, res) => {
