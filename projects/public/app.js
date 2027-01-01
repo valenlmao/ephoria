@@ -680,29 +680,9 @@
     const leadVer = activeVersion(leadTrack);
     const hasPlayable = Boolean(leadVer?.url);
     const isPlayingThis = state.isPlaying && state.playingProject?.id === p.id;
-    const isLoadedThis = state.playingProject?.id === p.id && state.playingSrcUrl;
-    const dateLabel = new Date().toLocaleDateString([], { month: "short", day: "numeric" });
-
-    let waveHtml = "";
-    if (hasPlayable) {
-      const srcPeaks = Array.isArray(leadVer?.peaks) && leadVer.peaks.length >= 16
-        ? leadVer.peaks
-        : Array.from({ length: 16 }, (_, i) => 0.35 + 0.5 * Math.abs(Math.sin(i * 0.55)));
-      const bars = [];
-      const barCount = 16;
-      const cur = isLoadedThis ? (el.audio.currentTime || 0) : 0;
-      const dur = isLoadedThis && Number.isFinite(el.audio.duration) ? el.audio.duration : (leadVer?.duration || 0);
-      const pct = dur > 0 ? cur / dur : 0;
-      for (let i = 0; i < barCount; i++) {
-        const pk = Number(srcPeaks[Math.min(srcPeaks.length - 1, Math.floor((i / barCount) * srcPeaks.length))]) || 0.35;
-        const played = isLoadedThis && (i / barCount) <= pct;
-        bars.push(`<span class="feed-wave-bar${played ? " played" : ""}" style="height:${Math.max(18, Math.round(pk * 100))}%"></span>`);
-      }
-      waveHtml = `<div class="feed-wave" data-feed-play="${esc(p.id)}" role="button" tabindex="-1" aria-label="Preview ${esc(p.title)}">${bars.join("")}</div>`;
-    }
 
     const playBtnHtml = hasPlayable
-      ? `<button type="button" class="feed-play-btn thumb-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
+      ? `<button type="button" class="feed-play-btn thumb-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
       : "";
 
     const descText = (p.description || "").trim();
@@ -710,26 +690,30 @@
       ? [leadTrack.title, leadTrack.bpm ? `${leadTrack.bpm} BPM` : "", leadTrack.key || ""].filter(Boolean).join(" · ")
       : "";
     const subLine = descText || fallbackSub;
+    const statsParts = [
+      p.trackCount > 1 ? `${p.trackCount} tracks` : (p.trackCount === 1 ? "1 track" : ""),
+      p.totalDuration ? fmtTime(p.totalDuration) : "",
+      p.commentCount ? `${p.commentCount} feedback` : "",
+    ].filter(Boolean);
 
     el.potdSlot.hidden = false;
     el.potdSlot.innerHTML = `
-      <span class="potd-kicker">Project of the day · ${esc(dateLabel)}</span>
       <div class="potd-card" data-open-pid="${esc(p.id)}" role="button" tabindex="0">
-        <div class="potd-thumb">
-          ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title.slice(0, 1))}</span>`}
-          ${playBtnHtml}
+        <div class="potd-box-head">
+          <span class="potd-kicker">Project of the day</span>
+          ${statsParts.length ? `<span class="potd-stats">${esc(statsParts.join(" · "))}</span>` : ""}
         </div>
-        <div class="potd-main">
-          <h2 class="potd-title">${esc(p.title)}</h2>
-          ${subLine ? `<p class="potd-sub">${esc(subLine)}</p>` : ""}
-          <div class="potd-foot">
+        <div class="potd-body">
+          <div class="potd-thumb">
+            ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title.slice(0, 1))}</span>`}
+            ${playBtnHtml}
+          </div>
+          <div class="potd-main">
+            <h2 class="potd-title">${esc(p.title)}</h2>
+            ${subLine ? `<p class="potd-sub">${esc(subLine)}</p>` : ""}
             <div class="potd-meta">
               <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link potd-handle">@${esc(ownerHandle)}</a>
-              ${p.trackCount > 1 ? `<span>${p.trackCount} tracks</span>` : ""}
-              ${p.totalDuration ? `<span>${fmtTime(p.totalDuration)}</span>` : ""}
-              ${p.commentCount ? `<span>${p.commentCount} feedback</span>` : ""}
             </div>
-            ${waveHtml}
           </div>
         </div>
       </div>
