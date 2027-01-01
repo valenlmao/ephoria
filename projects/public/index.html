@@ -25,7 +25,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Montserrat:wght@200;300;400&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261231i" />
+  <link rel="stylesheet" href="/styles.css?v=20270101a" />
 </head>
 <body>
   <header class="topbar">
@@ -33,7 +33,7 @@
       <div class="topbar-left">
         <a href="#/" class="brand" id="brand-link">ephoria</a>
         <span class="brand-sep" aria-hidden="true">/</span>
-        <a href="#/" class="brand-section">demos</a>
+        <a href="#/" class="brand-section">projects</a>
       </div>
 
       <div class="topbar-right">
@@ -52,7 +52,7 @@
           <span class="profile-avatar" id="profile-avatar">Y</span>
           <span class="profile-name" id="profile-name"></span>
         </button>
-        <button type="button" class="btn btn-primary" id="new-project-btn">Post<span class="hide-xs"> demo</span></button>
+        <button type="button" class="btn btn-primary" id="new-project-btn">New<span class="hide-xs"> project</span></button>
       </div>
     </div>
     <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
@@ -68,7 +68,7 @@
       <div class="ny-copy">
         <span class="ny-date" id="ny-date">01.01</span>
         <p class="ny-title" id="ny-title">Happy New Year</p>
-        <p class="ny-sub">First day of the year. Drop a new demo.</p>
+        <p class="ny-sub">First day of the year. Drop a new project.</p>
       </div>
       <div class="ny-actions">
         <button type="button" class="btn btn-secondary btn-sm" id="ny-burst-btn">Replay spark</button>
@@ -78,14 +78,14 @@
 
     <section class="ledger-section feed-top reveal">
       <div class="ledger-head">
-        <h1 class="page-title">Demos</h1>
+        <h1 class="page-title">Projects</h1>
         <div class="ledger-controls">
-          <div class="filter-tabs" id="gallery-tabs" role="tablist" aria-label="Feed filter">
+          <div class="filter-tabs" id="gallery-tabs" role="tablist" aria-label="Project filter">
             <button type="button" class="tab-btn active" data-view="all">All <span class="tab-count" data-count="all">0</span></button>
             <button type="button" class="tab-btn" data-view="following" hidden>Following <span class="tab-count" data-count="following">0</span></button>
             <button type="button" class="tab-btn" data-view="mine" hidden>Mine <span class="tab-count" data-count="mine">0</span></button>
           </div>
-          <select id="feed-sort" class="input feed-sort" aria-label="Sort demos">
+          <select id="feed-sort" class="input feed-sort" aria-label="Sort projects">
             <option value="latest">Latest</option>
             <option value="notes">Most feedback</option>
             <option value="tracks">Most tracks</option>
@@ -94,7 +94,7 @@
       </div>
 
       <div class="feed-toolbar" id="feed-toolbar">
-        <input type="search" id="feed-search" class="input feed-search" placeholder="Search title, track, or @handle…" aria-label="Search demos" />
+        <input type="search" id="feed-search" class="input feed-search" placeholder="Search title, track, or @handle…" aria-label="Search projects" />
         <div class="feed-toolbar-right">
           <div class="feed-chips" id="feed-chips" role="group" aria-label="Feed quick filter">
             <button type="button" class="feed-chip active" data-feed-filter="all">Any</button>
@@ -108,9 +108,9 @@
       <div class="project-ledger" id="project-grid" aria-live="polite"></div>
 
       <div class="empty-state" id="gallery-empty" hidden>
-        <p class="empty-title">No demos yet</p>
-        <p class="empty-desc">Upload an .mp3 demo and share a link.</p>
-        <button type="button" class="btn btn-secondary" id="empty-new-btn">Post demo</button>
+        <p class="empty-title">No projects yet</p>
+        <p class="empty-desc">Create a project, upload .mp3 tracks, and share a link.</p>
+        <button type="button" class="btn btn-secondary" id="empty-new-btn">Create project</button>
       </div>
     </section>
 
@@ -194,13 +194,13 @@
   <div class="modal-backdrop" id="project-modal" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pm-title">
       <div class="modal-header">
-        <h2 class="modal-title" id="pm-title">Post demo</h2>
+        <h2 class="modal-title" id="pm-title">New project</h2>
         <button type="button" class="icon-btn" id="pm-close" aria-label="Close">×</button>
       </div>
       <form id="project-form" class="modal-form">
         <div class="field">
           <label class="field-label" for="pm-name">Title</label>
-          <input type="text" id="pm-name" class="input" placeholder="Track or demo title" maxlength="100" required />
+          <input type="text" id="pm-name" class="input" placeholder="Project title" maxlength="100" required />
         </div>
         <div class="field" id="pm-audio-field">
           <label class="field-label">Audio track <span class="optional">(.mp3 · optional · max 25 MB)</span></label>
@@ -274,7 +274,7 @@
         <p class="field-error" id="pm-error" hidden></p>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" id="pm-cancel">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="pm-submit">Publish</button>
+          <button type="submit" class="btn btn-primary" id="pm-submit">Create project</button>
         </div>
       </form>
     </div>
@@ -569,7 +569,7 @@
             <input type="text" id="ep-gear" class="input" placeholder="Or type custom DAW / gear…" maxlength="120" />
           </div>
           <div class="field">
-            <label class="field-label" for="ep-featured">Pinned demo</label>
+            <label class="field-label" for="ep-featured">Pinned project</label>
             <select id="ep-featured" class="input">
               <option value="">None</option>
             </select>
@@ -652,6 +652,6 @@
 
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261231i"></script>
+  <script src="/app.js?v=20270101a"></script>
 </body>
 </html>

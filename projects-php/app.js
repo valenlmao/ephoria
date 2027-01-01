@@ -666,7 +666,7 @@
           <span class="index-name">${esc(m.displayName || m.handle)}</span>
           <span class="index-sub">${esc([`@${m.handle}`, m.location || "", m.gear ? m.gear.split("·")[0].trim() : ""].filter(Boolean).join(" · "))}</span>
         </div>
-        <span class="index-count">${m.publicProjectCount} ${m.publicProjectCount === 1 ? "demo" : "demos"}</span>
+        <span class="index-count">${m.publicProjectCount} ${m.publicProjectCount === 1 ? "proj" : "projs"}</span>
       </a>
     `).join("");
   }
@@ -687,9 +687,9 @@
       renderHeroIndex();
     } catch (err) {
       el.projectGrid.innerHTML = "";
-      $(".empty-title", el.galleryEmpty).textContent = "Cannot load demos";
+      $(".empty-title", el.galleryEmpty).textContent = "Cannot load projects";
       $(".empty-desc", el.galleryEmpty).textContent = err.message || "Check your connection and try again.";
-      el.emptyNewBtn.textContent = "Post demo";
+      el.emptyNewBtn.textContent = "Create project";
       el.galleryEmpty.hidden = false;
       toast(err.message);
     } finally {
@@ -737,25 +737,25 @@
     if (!list.length) {
       el.projectGrid.innerHTML = "";
       if (state.projects.length && isFiltered) {
-        $(".empty-title", el.galleryEmpty).textContent = "No matching demos";
-        $(".empty-desc", el.galleryEmpty).textContent = "No demos match your search or filter.";
+        $(".empty-title", el.galleryEmpty).textContent = "No matching projects";
+        $(".empty-desc", el.galleryEmpty).textContent = "No projects match your search or filter.";
         el.emptyNewBtn.textContent = "Clear filters";
       } else if (state.view === "mine" && !state.account) {
-        $(".empty-title", el.galleryEmpty).textContent = "Sign in to see your demos";
-        $(".empty-desc", el.galleryEmpty).textContent = "Create an account or sign in to save private, unlisted, and public demos.";
+        $(".empty-title", el.galleryEmpty).textContent = "Sign in to see your projects";
+        $(".empty-desc", el.galleryEmpty).textContent = "Create an account or sign in to save private, unlisted, and public projects.";
         el.emptyNewBtn.textContent = "Sign in";
       } else if (state.view === "following" && !state.account) {
         $(".empty-title", el.galleryEmpty).textContent = "Sign in to see your following feed";
-        $(".empty-desc", el.galleryEmpty).textContent = "Follow producers in the directory to see their latest public demos here.";
+        $(".empty-desc", el.galleryEmpty).textContent = "Follow producers in the directory to see their latest public projects here.";
         el.emptyNewBtn.textContent = "Sign in";
       } else if (state.view === "following") {
-        $(".empty-title", el.galleryEmpty).textContent = "No demos from followed producers";
-        $(".empty-desc", el.galleryEmpty).textContent = "Follow producers in the directory to see their latest public demos here.";
+        $(".empty-title", el.galleryEmpty).textContent = "No projects from followed producers";
+        $(".empty-desc", el.galleryEmpty).textContent = "Follow producers in the directory to see their latest public projects here.";
         el.emptyNewBtn.textContent = "Browse producers";
       } else {
-        $(".empty-title", el.galleryEmpty).textContent = "No demos yet";
-        $(".empty-desc", el.galleryEmpty).textContent = "Upload an .mp3 demo and share a link.";
-        el.emptyNewBtn.textContent = "Post demo";
+        $(".empty-title", el.galleryEmpty).textContent = "No projects yet";
+        $(".empty-desc", el.galleryEmpty).textContent = "Create a project, upload .mp3 tracks, and share a link.";
+        el.emptyNewBtn.textContent = "Create project";
       }
       el.galleryEmpty.hidden = false;
       return;
@@ -1761,10 +1761,10 @@
     }
   }
   function openProjectModal(proj = null) {
-    if (!requireSignedIn("Sign in to post or edit demos.")) return;
+    if (!requireSignedIn("Sign in to create or edit projects.")) return;
     state.editingProjectId = proj ? proj.id : null;
-    el.pmTitle.textContent = proj ? "Edit demo" : "Post demo";
-    el.pmSubmit.textContent = proj ? "Save changes" : "Publish";
+    el.pmTitle.textContent = proj ? "Edit project" : "New project";
+    el.pmSubmit.textContent = proj ? "Save changes" : "Create project";
     if (el.pmAudioField) el.pmAudioField.hidden = Boolean(proj);
     state.draftProjectAudio = null;
     updateProjectAudioPreview();
@@ -1875,7 +1875,7 @@
       .map((r) => ({ label: $(".l-lbl", r).value.trim(), url: $(".l-url", r).value.trim() }))
       .filter((l) => l.url);
     const payload = {
-      title: el.pmName.value.trim() || "untitled demo",
+      title: el.pmName.value.trim() || "untitled project",
       artist: el.pmArtist.value.trim() || state.user,
       user: state.user,
       owner: state.user,
@@ -1910,7 +1910,7 @@
       state.draftProjectAudio = null;
       updateProjectAudioPreview();
       el.projectModal.hidden = true;
-      toast(wasEditing ? "Demo updated" : "Demo published");
+      toast(wasEditing ? "Project updated" : "Project created");
       navigate(`#/p/${finalProject.id}`);
       if (wasEditing) { state.activeProject = finalProject; renderProject(); }
     } catch (err) {
@@ -2171,7 +2171,7 @@
           ${pinPlayBtn}
         </div>
         <div class="member-info">
-          <span class="pinned-label">Pinned demo${featuredProject.visibility !== "public" ? ` · ${esc(featuredProject.visibility)}` : ""}</span>
+          <span class="pinned-label">Pinned project${featuredProject.visibility !== "public" ? ` · ${esc(featuredProject.visibility)}` : ""}</span>
           <h3 class="pinned-title">${esc(featuredProject.title)}</h3>
           ${pinSub ? `<p class="pinned-sub">${esc(pinSub)}</p>` : ""}
           <span class="member-stats">${featuredProject.trackCount} ${featuredProject.trackCount === 1 ? "track" : "tracks"}${featuredProject.totalDuration ? ` · ${fmtTime(featuredProject.totalDuration)}` : ""}</span>
@@ -2188,7 +2188,7 @@
           : `<div class="empty-state"><p class="empty-title">Not following anyone yet</p><p class="empty-desc">Browse the producer directory to follow pages you like.</p><a href="#/members" class="btn btn-secondary">Browse producers</a></div>`)
       : (projects.length
           ? `<section class="project-grid">${projects.map(projectCardHtml).join("")}</section>`
-          : `<div class="empty-state"><p class="empty-title">${p.isSelf ? "No demos yet" : "No public demos yet"}</p><p class="empty-desc">${p.isSelf ? "Post your first .mp3 demo and share a link." : `@${esc(p.handle)} hasn't published a public demo yet.`}</p>${p.isSelf ? `<button type="button" class="btn btn-primary" data-prof-action="new-project">Post demo</button>` : ""}</div>`);
+          : `<div class="empty-state"><p class="empty-title">${p.isSelf ? "No projects yet" : "No public projects yet"}</p><p class="empty-desc">${p.isSelf ? "Create a project to start sharing .mp3 tracks." : `@${esc(p.handle)} hasn't published a public project yet.`}</p>${p.isSelf ? `<button type="button" class="btn btn-primary" data-prof-action="new-project">New project</button>` : ""}</div>`);
 
     el.profileContent.innerHTML = `
       <section class="prof-hero">
@@ -2202,7 +2202,7 @@
           ${p.bio ? `<p class="prof-bio">${esc(p.bio)}</p>` : ""}
           ${linksHtml}
           <div class="prof-stats-bar">
-            <span><strong>${p.projectCount}</strong> ${p.projectCount === 1 ? "demo" : "demos"}</span>
+            <span><strong>${p.projectCount}</strong> ${p.projectCount === 1 ? "project" : "projects"}</span>
             <span><strong>${p.trackCount}</strong> ${p.trackCount === 1 ? "track" : "tracks"}</span>
             <span><strong>${p.followerCount}</strong> ${p.followerCount === 1 ? "follower" : "followers"}</span>
             <button type="button" class="prof-stat-btn" data-prof-tab="following"><strong>${p.followingCount}</strong> following</button>
@@ -2219,7 +2219,7 @@
       ${pinnedHtml}
 
       <nav class="prof-tabs" role="tablist" aria-label="Profile sections">
-        <button type="button" class="prof-tab${state.profileTab === "projects" ? " active" : ""}" data-prof-tab="projects">Demos (${projects.length})</button>
+        <button type="button" class="prof-tab${state.profileTab === "projects" ? " active" : ""}" data-prof-tab="projects">Projects (${projects.length})</button>
         <button type="button" class="prof-tab${state.profileTab === "following" ? " active" : ""}" data-prof-tab="following">Following (${followingList.length})</button>
       </nav>
 
