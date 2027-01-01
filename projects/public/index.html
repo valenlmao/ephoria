@@ -25,7 +25,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Montserrat:wght@200;300;400&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20270101l" />
+  <link rel="stylesheet" href="/styles.css?v=20270101m" />
 </head>
 <body>
   <canvas id="ambient-shader" class="ambient-shader" aria-hidden="true"></canvas>
@@ -40,6 +40,7 @@
       <div class="topbar-right">
         <a href="#/members" class="nav-link" id="nav-members-link">Producers</a>
         <a href="#/dm" class="nav-link" id="nav-dm-link" hidden>Messages <span class="nav-badge" id="dm-badge" hidden>0</span></a>
+        <a href="#/mod" class="nav-link" id="nav-mod-link" hidden>Mod <span class="nav-badge" id="mod-badge" hidden>0</span></a>
         <button type="button" class="icon-btn notif-btn" id="notif-btn" aria-label="Notifications" title="Notifications" hidden>
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
           <span class="notif-dot" id="notif-dot" hidden>0</span>
@@ -197,6 +198,29 @@
         </form>
       </div>
     </section>
+  </main>
+
+  <!-- Moderation Console (#/mod) -->
+  <main class="container" id="view-mod" hidden>
+    <section class="gallery-head reveal">
+      <div class="gallery-title-wrap">
+        <div class="prof-title-row">
+          <h1 class="page-title">Moderation</h1>
+          <span class="vis-pill" id="mod-role-pill">Moderator</span>
+        </div>
+        <p class="page-subtitle">Review reports, feature projects on the feed, manage accounts, and edit the word filter.</p>
+      </div>
+      <div class="filter-tabs" id="mod-tabs" role="tablist" aria-label="Moderation sections">
+        <button type="button" class="tab-btn active" data-mod-tab="reports">Reports</button>
+        <button type="button" class="tab-btn" data-mod-tab="projects">Projects</button>
+        <button type="button" class="tab-btn" data-mod-tab="comments">Notes</button>
+        <button type="button" class="tab-btn" data-mod-tab="users">Users</button>
+        <button type="button" class="tab-btn" data-mod-tab="words">Words</button>
+        <button type="button" class="tab-btn" data-mod-tab="audit">Audit</button>
+      </div>
+    </section>
+
+    <section id="mod-content" class="mod-shell reveal" aria-live="polite"></section>
   </main>
 
   <!-- Create / Edit Project Modal -->
@@ -363,6 +387,7 @@
           <button type="button" class="btn btn-secondary account-menu-btn" id="prof-view-btn">View my profile</button>
           <button type="button" class="btn btn-secondary account-menu-btn" id="prof-edit-btn">Edit profile</button>
           <button type="button" class="btn btn-secondary account-menu-btn" id="prof-settings-btn">Account settings</button>
+          <button type="button" class="btn btn-secondary account-menu-btn" id="prof-mod-btn" hidden>Moderation console</button>
           <button type="button" class="btn btn-secondary account-menu-btn" id="prof-logout-btn">Sign out</button>
         </div>
       </div>
@@ -487,6 +512,23 @@
           </div>
           <div id="acct-sessions-list" class="sessions-list" aria-live="polite"></div>
           <p class="field-error" id="acct-sessions-error" hidden></p>
+        </div>
+
+        <div class="acct-section">
+          <div class="field-label-row">
+            <h3 class="section-title">Moderation access</h3>
+            <span class="member-stats" id="acct-role-meta">Role: Member</span>
+          </div>
+          <p class="modal-note">Admins can assign moderators directly, or you can claim access with a setup/mod code.</p>
+          <form id="acct-claim-form" class="acct-inline-row">
+            <input type="password" id="acct-claim-code" class="input" placeholder="Admin setup or moderator code" autocomplete="off" />
+            <button type="submit" class="btn btn-secondary btn-sm">Claim access</button>
+          </form>
+          <div class="dz-row" style="margin-top:8px;" id="acct-mod-link-row" hidden>
+            <span class="mono-small">Moderation console enabled for your account.</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="acct-mod-open-btn">Open console</button>
+          </div>
+          <p class="field-error" id="acct-claim-error" hidden></p>
         </div>
 
         <div class="acct-section">
@@ -690,8 +732,41 @@
     </div>
   </div>
 
+  <!-- Report Modal -->
+  <div class="modal-backdrop" id="report-modal" hidden>
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="report-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="report-title">Report content</h2>
+        <button type="button" class="icon-btn" id="report-close" aria-label="Close">×</button>
+      </div>
+      <form id="report-form" class="modal-form">
+        <p class="mono-small" id="report-target-label"></p>
+        <div class="field">
+          <label class="field-label" for="report-reason">Reason</label>
+          <select id="report-reason" class="input" required>
+            <option value="spam">Spam or scam</option>
+            <option value="harassment">Harassment or abuse</option>
+            <option value="hate_speech">Hate speech</option>
+            <option value="copyright">Copyright or stolen audio</option>
+            <option value="nsfw">Explicit or NSFW content</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="report-details">Details <span class="optional">(optional)</span></label>
+          <textarea id="report-details" class="textarea" rows="3" maxlength="600" placeholder="Add context for moderators…"></textarea>
+        </div>
+        <p class="field-error" id="report-error" hidden></p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="report-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="report-submit">Submit report</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
-  <script src="/app.js?v=20270101l"></script>
+  <script src="/app.js?v=20270101m"></script>
 </body>
 </html>

@@ -94,28 +94,155 @@ function write_json_atomic(string $filePath, array $data): void {
     }
 }
 
-function censor_text(string $text): string {
-    if ($text === '') return '';
-    static $pattern = null;
-    if ($pattern === null) {
-        $words = [
-            'fuck', 'fucker', 'fucking', 'motherfucker', 'shit', 'bullshit', 'shitty',
-            'bitch', 'bitches', 'asshole', 'bastard', 'cunt', 'dick', 'cock', 'pussy',
-            'whore', 'slut', 'fag', 'faggot', 'nigger', 'nigga', 'retard', 'retarded', 'kys',
-            'anjing', 'bangsat', 'bajingan', 'kontol', 'memek', 'jembut', 'ngentot',
-            'pepek', 'lonte', 'perek', 'pelacur', 'goblok', 'goblog', 'tolol',
-            'keparat', 'jancok', 'jancuk', 'kimak', 'pukimak', 'pantek', 'asu',
-        ];
-        $escaped = array_map(static fn($w) => preg_quote($w, '/'), $words);
-        $pattern = '/\b(' . implode('|', $escaped) . ')(?:s|es|ed|ing|er|ers|nya|an)?\b/iu';
+const DEFAULT_CENSOR_WORDS = [
+    'fuck', 'fucker', 'fucking', 'motherfucker', 'shit', 'bullshit', 'shitty',
+    'bitch', 'bitches', 'asshole', 'bastard', 'cunt', 'dick', 'cock', 'pussy',
+    'whore', 'slut', 'fag', 'faggot', 'nigger', 'nigga', 'retard', 'retarded', 'kys',
+    'anjing', 'bangsat', 'bajingan', 'kontol', 'memek', 'jembut', 'ngentot',
+    'pepek', 'lonte', 'perek', 'pelacur', 'goblok', 'goblog', 'tolol',
+    'keparat', 'jancok', 'jancuk', 'kimak', 'pukimak', 'pantek', 'asu',
+];
+
+$MOD_CACHED_KEY = null;
+$MOD_CACHED_PATTERN = null;
+
+function default_moderation_data(): array {
+    return [
+        'reports' => [],
+        'customBlockedWords' => [],
+        'removedDefaultWords' => [],
+        'featuredProjectIds' => [],
+        'potdProjectId' => null,
+        'modCode' => '',
+        'auditLog' => [],
+    ];
+}
+
+function normalize_moderation_data($raw): array {
+    $base = default_moderation_data();
+    if (!is_array($raw)) return $base;
+    return [
+        'reports' => is_array($raw['reports'] ?? null) ? $raw['reports'] : [],
+        'customBlockedWords' => is_array($raw['customBlockedWords'] ?? null) ? $raw['customBlockedWords'] : [],
+        'removedDefaultWords' => is_array($raw['removedDefaultWords'] ?? null) ? $raw['removedDefaultWords'] : [],
+        'featuredProjectIds' => is_array($raw['featuredProjectIds'] ?? null) ? $raw['featuredProjectIds'] : [],
+        'potdProjectId' => is_string($raw['potdProjectId'] ?? null) && $raw['potdProjectId'] !== '' ? $raw['potdProjectId'] : null,
+        'modCode' => is_string($raw['modCode'] ?? null) ? $raw['modCode'] : '',
+        'auditLog' => is_array($raw['auditLog'] ?? null) ? $raw['auditLog'] : [],
+    ];
+}
+
+function read_moderation(): array {
+    global $DATA_DIR;
+    $path = $DATA_DIR . '/moderation.json';
+    if (!file_exists($path)) {
+        $seed = default_moderation_data();
+        write_json_atomic($path, $seed);
+        return $seed;
     }
-    return preg_replace_callback($pattern, static function (array $m): string {
+    $parsed = json_decode((string)file_get_contents($path), true);
+    return normalize_moderation_data($parsed);
+}
+
+function write_moderation(array $data): void {
+    global $DATA_DIR, $MOD_CACHED_KEY, $MOD_CACHED_PATTERN;
+    $MOD_CACHED_KEY = null;
+    $MOD_CACHED_PATTERN = null;
+    write_json_atomic($DATA_DIR . '/moderation.json', normalize_moderation_data($data));
+}
+
+function get_effective_admin_setup_code(): string {
+    global $DATA_DIR;
+    $envCode = trim((string)(getenv('EPHORIA_ADMIN_CODE') ?: ''));
+    if ($envCode !== '') return $envCode;
+    $codePath = $DATA_DIR . '/admin_code.txt';
+    if (is_file($codePath)) {
+        return trim((string)file_get_contents($codePath));
+    }
+    $adb = read_accounts();
+    $hasAdmin = false;
+    foreach ($adb['accounts'] ?? [] as $a) {
+        if (($a['role'] ?? 'member') === 'admin') { $hasAdmin = true; break; }
+    }
+    if (!$hasAdmin) {
+        $code = strtoupper(bin2hex(random_bytes(8)));
+        @file_put_contents($codePath, $code . "\n");
+        return $code;
+    }
+    return '';
+}
+
+function get_active_censor_words(?array $mdb = null): array {
+    $mod = $mdb ?? read_moderation();
+    $removed = array_flip(array_filter(array_map(
+        static fn($w) => strtolower(trim((string)$w)),
+        $mod['removedDefaultWords'] ?? []
+    )));
+    $out = [];
+    $seen = [];
+    foreach (DEFAULT_CENSOR_WORDS as $w) {
+        $lw = strtolower($w);
+        if (isset($removed[$lw]) || isset($seen[$lw])) continue;
+        $seen[$lw] = true;
+        $out[] = $lw;
+    }
+    foreach ($mod['customBlockedWords'] ?? [] as $w) {
+        $lw = strtolower(trim((string)$w));
+        if (strlen($lw) < 2 || isset($seen[$lw])) continue;
+        $seen[$lw] = true;
+        $out[] = $lw;
+    }
+    return $out;
+}
+
+function censor_text(string $text): string {
+    global $MOD_CACHED_KEY, $MOD_CACHED_PATTERN;
+    if ($text === '') return '';
+    $words = get_active_censor_words();
+    $key = implode('|', $words);
+    if ($MOD_CACHED_KEY !== $key) {
+        $MOD_CACHED_KEY = $key;
+        if (empty($words)) {
+            $MOD_CACHED_PATTERN = '';
+        } else {
+            $escaped = array_map(static fn($w) => preg_quote($w, '/'), $words);
+            $MOD_CACHED_PATTERN = '/\b(' . implode('|', $escaped) . ')(?:s|es|ed|ing|er|ers|nya|an)?\b/iu';
+        }
+    }
+    if (!$MOD_CACHED_PATTERN) return $text;
+    return preg_replace_callback($MOD_CACHED_PATTERN, static function (array $m): string {
         $w = $m[0];
         $len = function_exists('mb_strlen') ? mb_strlen($w, 'UTF-8') : strlen($w);
         if ($len <= 2) return str_repeat('*', $len);
         $first = function_exists('mb_substr') ? mb_substr($w, 0, 1, 'UTF-8') : substr($w, 0, 1);
         return $first . str_repeat('*', $len - 1);
     }, $text) ?? $text;
+}
+
+function append_audit_log(array &$mdb, string $actor, string $action, string $target = '', string $details = ''): void {
+    if (!isset($mdb['auditLog']) || !is_array($mdb['auditLog'])) $mdb['auditLog'] = [];
+    array_unshift($mdb['auditLog'], [
+        'id' => 'au_' . base_convert((string)time(), 10, 36) . '_' . bin2hex(random_bytes(2)),
+        'actor' => $actor ?: 'system',
+        'action' => $action,
+        'target' => substr($target, 0, 120),
+        'details' => substr($details, 0, 240),
+        'createdAt' => iso_now(),
+    ]);
+    if (count($mdb['auditLog']) > 200) {
+        $mdb['auditLog'] = array_slice($mdb['auditLog'], 0, 200);
+    }
+}
+
+function get_suspended_handle_map(?array $adb = null): array {
+    $data = $adb ?? read_accounts();
+    $map = [];
+    foreach ($data['accounts'] ?? [] as $a) {
+        if (!empty($a['suspended']) && !empty($a['handle'])) {
+            $map[strtolower((string)$a['handle'])] = true;
+        }
+    }
+    return $map;
 }
 
 function sanitize_text($val, int $maxLen = 4000): string {
@@ -281,6 +408,14 @@ function write_db(array $data): void {
 // Auth & Session Helpers
 // ============================================================================
 
+function is_mod_role(?string $role): bool {
+    return $role === 'admin' || $role === 'moderator';
+}
+
+function is_admin_role(?string $role): bool {
+    return $role === 'admin';
+}
+
 function sanitize_account(?array $acc): ?array {
     if (!$acc) return null;
     return [
@@ -288,6 +423,8 @@ function sanitize_account(?array $acc): ?array {
         'handle' => $acc['handle'],
         'email' => $acc['email'],
         'role' => $acc['role'] ?? 'member',
+        'suspended' => !empty($acc['suspended']),
+        'suspendedReason' => !empty($acc['suspended']) ? (string)($acc['suspendedReason'] ?? '') : '',
         'createdAt' => $acc['createdAt'],
     ];
 }
@@ -405,6 +542,9 @@ function resolve_auth(): array {
     $adb = read_accounts();
     foreach ($adb['accounts'] as $acc) {
         if ($acc['id'] === ($sess['userId'] ?? '')) {
+            if (!empty($acc['suspended'])) {
+                return [null, null];
+            }
             $sid = get_session_id($sess);
             $lastSeen = strtotime((string)($sess['lastSeenAt'] ?? '1970-01-01'));
             if ($now - $lastSeen > 300) {
@@ -426,6 +566,18 @@ function require_auth(): array {
     global $AUTH_USER;
     if (!$AUTH_USER) json_out(401, ['error' => 'Sign in required.']);
     return $AUTH_USER;
+}
+
+function require_mod(): array {
+    $u = require_auth();
+    if (!is_mod_role($u['role'] ?? 'member')) json_out(403, ['error' => 'Moderator access required.']);
+    return $u;
+}
+
+function require_admin(): array {
+    $u = require_auth();
+    if (!is_admin_role($u['role'] ?? 'member')) json_out(403, ['error' => 'Admin access required.']);
+    return $u;
 }
 
 // ============================================================================
@@ -615,6 +767,17 @@ function notify_mentions(string $text, string $actor, string $contextTitle, stri
     }
 }
 
+function notify_moderators(string $actor, string $type, string $title, string $body = '', string $link = '#/mod'): void {
+    $adb = read_accounts();
+    foreach ($adb['accounts'] ?? [] as $acc) {
+        if (!empty($acc['suspended']) || !is_mod_role($acc['role'] ?? 'member')) continue;
+        $h = (string)($acc['handle'] ?? '');
+        if ($h !== '') {
+            add_notification($h, $actor ?: $h, $type, $title, $body, $link);
+        }
+    }
+}
+
 function read_messages(): array {
     global $DATA_DIR;
     $path = $DATA_DIR . '/messages.json';
@@ -672,11 +835,14 @@ function is_contributor(array $project, string $userLower): bool {
     return false;
 }
 
-function summarize_project(array $project): array {
+function summarize_project(array $project, ?array $modData = null): array {
+    $mdb = $modData ?? read_moderation();
+    $featuredSet = array_flip($mdb['featuredProjectIds'] ?? []);
     $project['title'] = censor_text((string)($project['title'] ?? ''));
     $project['artist'] = censor_text((string)($project['artist'] ?? ''));
     $project['notes'] = censor_text((string)($project['notes'] ?? ''));
     $project['genre'] = censor_text((string)($project['genre'] ?? ''));
+    $project['description'] = censor_text((string)($project['description'] ?? ''));
     $latestVerLabel = '';
     $latestVerTs = 0;
     $commentCount = 0;
@@ -749,6 +915,8 @@ function summarize_project(array $project): array {
     $project['contributors'] = is_array($project['contributors'] ?? null) ? $project['contributors'] : [];
     $project['contributorRoles'] = (object)$cleanRoles;
     $project['reposts'] = $cleanReposts;
+    $project['featured'] = isset($featuredSet[$project['id'] ?? '']);
+    $project['isPotd'] = ($mdb['potdProjectId'] ?? null) === ($project['id'] ?? '');
     $project['latestVersionLabel'] = $latestVerLabel;
     $project['activityText'] = $activityText;
     $project['commentCount'] = $commentCount;
@@ -757,7 +925,8 @@ function summarize_project(array $project): array {
     return $project;
 }
 
-function can_view_project(array $project, string $user, string $key): bool {
+function can_view_project(array $project, string $user, string $key, bool $isMod = false): bool {
+    if ($isMod) return true;
     $u = strtolower(trim($user));
     if (($project['visibility'] ?? 'private') === 'public') return true;
     if ($u !== '' && (strtolower((string)($project['owner'] ?? '')) === $u || is_contributor($project, $u))) return true;
@@ -1024,6 +1193,9 @@ if ($method === 'GET' && preg_match('#^/api/download/([^/]+)$#', $path, $m)) {
 // Projects list
 if ($method === 'GET' && $path === '/api/projects') {
     $db = read_db();
+    $adb = read_accounts();
+    $mdb = read_moderation();
+    $suspended = get_suspended_handle_map($adb);
     $user = strtolower((string)($AUTH_USER['handle'] ?? ''));
     $view = (string)($_GET['view'] ?? 'all');
     $followed = [];
@@ -1037,11 +1209,14 @@ if ($method === 'GET' && $path === '/api/projects') {
         }
     }
 
-    $allCount = 0; $followingCount = 0; $mineCount = 0; $publicCount = 0;
+    $allCount = 0; $followingCount = 0; $mineCount = 0;
+    $publicIds = [];
     $list = [];
     foreach ($db['projects'] as $p) {
         $owner = strtolower((string)($p['owner'] ?? ''));
-        $isPub = ($p['visibility'] ?? '') === 'public';
+        $isNotSuspended = !isset($suspended[$owner]);
+        $isPub = $isNotSuspended && (($p['visibility'] ?? '') === 'public');
+        if ($isPub) $publicIds[(string)($p['id'] ?? '')] = true;
         $isCollab = $user !== '' && is_contributor($p, $user);
         $isMine = ($user !== '' && $owner === $user) || $isCollab;
         $hasFollowedContrib = false;
@@ -1060,10 +1235,9 @@ if ($method === 'GET' && $path === '/api/projects') {
             }
         }
         $isFol = $user !== '' && $isPub && (isset($followed[$owner]) || $hasFollowedContrib || $followedRepost !== null);
-        if ($isPub || $isMine) $allCount++;
+        if ($isNotSuspended && ($isPub || $isMine)) $allCount++;
         if ($isFol) $followingCount++;
         if ($isMine) $mineCount++;
-        if ($isPub) $publicCount++;
 
         if ($view === 'mine' && $isMine) $list[] = $p;
         elseif ($view === 'following' && $isFol) {
@@ -1073,17 +1247,24 @@ if ($method === 'GET' && $path === '/api/projects') {
             $list[] = $p;
         }
         elseif ($view === 'public' && $isPub) $list[] = $p;
-        elseif ($view !== 'mine' && $view !== 'following' && $view !== 'public' && ($isPub || $isMine)) $list[] = $p;
+        elseif ($view !== 'mine' && $view !== 'following' && $view !== 'public' && $isNotSuspended && ($isPub || $isMine)) $list[] = $p;
     }
 
     usort($list, fn($a, $b) => strtotime((string)($b['updatedAt'] ?? $b['createdAt'])) <=> strtotime((string)($a['updatedAt'] ?? $a['createdAt'])));
+    $featuredIds = array_values(array_filter(
+        $mdb['featuredProjectIds'] ?? [],
+        static fn($id) => isset($publicIds[(string)$id])
+    ));
+    $potdId = !empty($mdb['potdProjectId']) && isset($publicIds[(string)$mdb['potdProjectId']]) ? $mdb['potdProjectId'] : null;
+
     json_out(200, [
-        'projects' => array_map('summarize_project', $list),
+        'projects' => array_map(static fn($p) => summarize_project($p, $mdb), $list),
+        'moderation' => ['featuredIds' => $featuredIds, 'potdProjectId' => $potdId],
         'counts' => [
             'all' => $allCount,
             'following' => $followingCount,
             'mine' => $mineCount,
-            'public' => $publicCount,
+            'public' => count($publicIds),
         ],
     ]);
 }
@@ -1145,7 +1326,12 @@ if (preg_match('#^/api/projects/([^/]+)$#', $path, $m)) {
 
     if ($method === 'GET') {
         $key = (string)($_GET['key'] ?? '');
-        if (!can_view_project($db['projects'][$idx], (string)($AUTH_USER['handle'] ?? ''), $key)) {
+        $isMod = is_mod_role($AUTH_USER['role'] ?? 'member');
+        $suspended = get_suspended_handle_map();
+        if (!$isMod && isset($suspended[strtolower((string)($db['projects'][$idx]['owner'] ?? ''))])) {
+            json_out(403, ['error' => 'This project is unavailable.']);
+        }
+        if (!can_view_project($db['projects'][$idx], (string)($AUTH_USER['handle'] ?? ''), $key, $isMod)) {
             json_out(403, ['error' => 'This project is private or requires a valid share link.']);
         }
         json_out(200, ['project' => summarize_project($db['projects'][$idx])]);
@@ -1202,11 +1388,31 @@ if (preg_match('#^/api/projects/([^/]+)$#', $path, $m)) {
 
     if ($method === 'DELETE') {
         $u = require_auth();
-        if (strtolower((string)$db['projects'][$idx]['owner']) !== strtolower($u['handle'])) {
-            json_out(403, ['error' => 'Only the project owner can delete this project.']);
+        $proj = $db['projects'][$idx];
+        $isOwner = strtolower((string)$proj['owner']) === strtolower($u['handle']);
+        $isMod = is_mod_role($u['role'] ?? 'member');
+        if (!$isOwner && !$isMod) {
+            json_out(403, ['error' => 'Only the project owner or a moderator can delete this project.']);
         }
         array_splice($db['projects'], $idx, 1);
         write_db($db);
+
+        $mdb = read_moderation();
+        $modChanged = false;
+        if (in_array($proj['id'], $mdb['featuredProjectIds'], true)) {
+            $mdb['featuredProjectIds'] = array_values(array_filter($mdb['featuredProjectIds'], static fn($fid) => $fid !== $proj['id']));
+            $modChanged = true;
+        }
+        if (($mdb['potdProjectId'] ?? null) === $proj['id']) {
+            $mdb['potdProjectId'] = null;
+            $modChanged = true;
+        }
+        if (!$isOwner && $isMod) {
+            append_audit_log($mdb, $u['handle'], 'delete_project', ($proj['title'] ?? '') . ' (@' . ($proj['owner'] ?? '') . ')', 'Removed project ' . $proj['id']);
+            $modChanged = true;
+            add_notification((string)$proj['owner'], $u['handle'], 'moderation', 'A moderator removed "' . ($proj['title'] ?? 'project') . '"', '', '#/');
+        }
+        if ($modChanged) write_moderation($mdb);
         json_out(200, ['ok' => true]);
     }
 }
@@ -1561,12 +1767,20 @@ if ($method === 'DELETE' && preg_match('#^/api/projects/([^/]+)/tracks/([^/]+)/c
         if (($cm['id'] ?? '') === $cid) { $cIdx = $k; break; }
     }
     if ($cIdx === null) json_out(404, ['error' => 'Comment not found.']);
+    $targetCm = $comments[$cIdx];
     $actor = strtolower($u['handle']);
-    if (strtolower((string)$comments[$cIdx]['author']) !== $actor && strtolower((string)$proj['owner']) !== $actor) {
-        json_out(403, ['error' => 'Only the comment author or project owner can delete this note.']);
+    $isAllowedOwner = strtolower((string)$targetCm['author']) === $actor || strtolower((string)$proj['owner']) === $actor;
+    $isMod = is_mod_role($u['role'] ?? 'member');
+    if (!$isAllowedOwner && !$isMod) {
+        json_out(403, ['error' => 'Only the comment author, project owner, or a moderator can delete this note.']);
     }
     $comments = array_values(array_filter($comments, static fn($cm) => ($cm['id'] ?? '') !== $cid && ($cm['parentId'] ?? '') !== $cid));
     write_db($db);
+    if (!$isAllowedOwner && $isMod) {
+        $mdb = read_moderation();
+        append_audit_log($mdb, $u['handle'], 'delete_comment', '@' . ($targetCm['author'] ?? '') . ' on ' . ($proj['title'] ?? ''), substr((string)($targetCm['body'] ?? ''), 0, 120));
+        write_moderation($mdb);
+    }
     json_out(200, ['project' => summarize_project($proj)]);
 }
 
@@ -1574,9 +1788,25 @@ if ($method === 'DELETE' && preg_match('#^/api/projects/([^/]+)/tracks/([^/]+)/c
 if ($method === 'GET' && $path === '/api/profiles') {
     $pdb = read_profiles();
     $db = read_db();
+    $adb = read_accounts();
+    $suspended = get_suspended_handle_map($adb);
+    $isMod = is_mod_role($AUTH_USER['role'] ?? 'member');
+    $accByKey = [];
+    foreach ($adb['accounts'] ?? [] as $a) {
+        $accByKey[strtolower((string)($a['handle'] ?? ''))] = $a;
+    }
     $viewer = (string)($AUTH_USER['handle'] ?? '');
     $q = strtolower(trim((string)($_GET['q'] ?? '')));
-    $list = array_map(fn($p) => build_profile_summary($p, $pdb['profiles'], $db['projects'], $viewer), $pdb['profiles']);
+    $list = [];
+    foreach ($pdb['profiles'] as $p) {
+        $hk = strtolower((string)($p['handle'] ?? ''));
+        if (!$isMod && isset($suspended[$hk])) continue;
+        $summary = build_profile_summary($p, $pdb['profiles'], $db['projects'], $viewer);
+        $acc = $accByKey[$hk] ?? null;
+        $summary['suspended'] = !empty($acc['suspended']);
+        $summary['role'] = $acc['role'] ?? 'member';
+        $list[] = $summary;
+    }
     if ($q !== '') {
         $list = array_values(array_filter($list, function ($p) use ($q) {
             return str_contains(strtolower($p['handle']), $q)
@@ -1629,6 +1859,14 @@ if (preg_match('#^/api/profiles/([^/]+)$#', $path, $m)) {
     $viewer = (string)($AUTH_USER['handle'] ?? '');
 
     if ($method === 'GET') {
+        $adb = read_accounts();
+        $suspendedMap = get_suspended_handle_map($adb);
+        $isMod = is_mod_role($AUTH_USER['role'] ?? 'member');
+        $targetAcc = null;
+        foreach ($adb['accounts'] ?? [] as $a) {
+            if (strtolower((string)($a['handle'] ?? '')) === $targetKey) { $targetAcc = $a; break; }
+        }
+        $isTargetSuspended = !empty($targetAcc['suspended']);
         $found = null;
         foreach ($pdb['profiles'] as $p) {
             if (strtolower((string)$p['handle']) === $targetKey) { $found = $p; break; }
@@ -1645,15 +1883,17 @@ if (preg_match('#^/api/profiles/([^/]+)$#', $path, $m)) {
             write_profiles($pdb);
         }
         $viewerKey = strtolower($viewer);
-        $projects = array_values(array_filter(
-            $db['projects'],
-            fn($pr) => strtolower((string)$pr['owner']) === $targetKey && (($pr['visibility'] ?? '') === 'public' || $viewerKey === $targetKey)
-        ));
+        $projects = ($isTargetSuspended && !$isMod)
+            ? []
+            : array_values(array_filter(
+                $db['projects'],
+                fn($pr) => strtolower((string)$pr['owner']) === $targetKey && (($pr['visibility'] ?? '') === 'public' || $viewerKey === $targetKey || $isMod)
+            ));
         usort($projects, fn($a, $b) => strtotime((string)($b['updatedAt'] ?? $b['createdAt'])) <=> strtotime((string)($a['updatedAt'] ?? $a['createdAt'])));
         $summarized = array_map('summarize_project', $projects);
         $featuredProject = null;
         $featuredId = (string)($found['featuredProjectId'] ?? '');
-        if ($featuredId !== '') {
+        if ($featuredId !== '' && (!$isTargetSuspended || $isMod)) {
             foreach ($summarized as $sp) {
                 if (($sp['id'] ?? '') === $featuredId) { $featuredProject = $sp; break; }
             }
@@ -1663,7 +1903,7 @@ if (preg_match('#^/api/profiles/([^/]+)$#', $path, $m)) {
         foreach ($pdb['profiles'] as $p) {
             $pk = strtolower((string)($p['handle'] ?? ''));
             if ($pk !== '') $profByKey[$pk] = $p;
-            if ($pk !== $targetKey && in_array($targetKey, array_map('strtolower', $p['followers'] ?? []), true)) {
+            if (!isset($suspendedMap[$pk]) && $pk !== $targetKey && in_array($targetKey, array_map('strtolower', $p['followers'] ?? []), true)) {
                 $followingList[] = build_profile_summary($p, $pdb['profiles'], $db['projects'], $viewer);
             }
         }
@@ -1673,12 +1913,21 @@ if (preg_match('#^/api/profiles/([^/]+)$#', $path, $m)) {
         ))));
         $followersList = [];
         foreach ($followerKeys as $fk) {
-            if (isset($profByKey[$fk])) {
+            if (!isset($suspendedMap[$fk]) && isset($profByKey[$fk])) {
                 $followersList[] = build_profile_summary($profByKey[$fk], $pdb['profiles'], $db['projects'], $viewer);
             }
         }
+        $profSummary = build_profile_summary($found, $pdb['profiles'], $db['projects'], $viewer);
+        $profSummary['suspended'] = $isTargetSuspended;
+        $profSummary['suspendedReason'] = ($isMod && $isTargetSuspended) ? (string)($targetAcc['suspendedReason'] ?? '') : '';
+        $profSummary['role'] = $targetAcc['role'] ?? 'member';
+        if ($isTargetSuspended && !$isMod) {
+            $profSummary['projectCount'] = 0;
+            $profSummary['publicProjectCount'] = 0;
+            $profSummary['trackCount'] = 0;
+        }
         json_out(200, [
-            'profile' => build_profile_summary($found, $pdb['profiles'], $db['projects'], $viewer),
+            'profile' => $profSummary,
             'projects' => $summarized,
             'featuredProject' => $featuredProject,
             'followingList' => $followingList,
@@ -1736,12 +1985,21 @@ if (preg_match('#^/api/profiles/([^/]+)$#', $path, $m)) {
 // ============================================================================
 
 if ($method === 'GET' && $path === '/api/auth/me') {
+    get_effective_admin_setup_code();
     if (!$AUTH_USER) json_out(200, ['user' => null, 'profile' => null]);
     $pdb = read_profiles();
     $db = read_db();
     $p = &ensure_profile($pdb, $AUTH_USER['handle']);
+    $modOpenReports = 0;
+    if (is_mod_role($AUTH_USER['role'] ?? 'member')) {
+        $mdb = read_moderation();
+        foreach ($mdb['reports'] ?? [] as $r) {
+            if (($r['status'] ?? '') === 'open') $modOpenReports++;
+        }
+    }
     json_out(200, [
         'user' => $AUTH_USER,
+        'modOpenReports' => $modOpenReports,
         'profile' => build_profile_summary($p, $pdb['profiles'], $db['projects'], $AUTH_USER['handle']),
     ]);
 }
@@ -1812,13 +2070,25 @@ if ($method === 'POST' && $path === '/api/auth/login') {
     if (!$account || !password_verify($password, (string)($account['passwordHash'] ?? ''))) {
         json_out(401, ['error' => 'Invalid handle/email or password.']);
     }
+    if (!empty($account['suspended'])) {
+        $reason = trim((string)($account['suspendedReason'] ?? ''));
+        json_out(403, ['error' => $reason !== '' ? "Account suspended: $reason" : 'This account has been suspended.']);
+    }
     $pdb = read_profiles();
     $profile = &ensure_profile($pdb, $account['handle']);
     write_profiles($pdb);
     $db = read_db();
     create_session($account);
+    $modOpenReports = 0;
+    if (is_mod_role($account['role'] ?? 'member')) {
+        $mdb = read_moderation();
+        foreach ($mdb['reports'] ?? [] as $r) {
+            if (($r['status'] ?? '') === 'open') $modOpenReports++;
+        }
+    }
     json_out(200, [
         'user' => sanitize_account($account),
+        'modOpenReports' => $modOpenReports,
         'profile' => build_profile_summary($profile, $pdb['profiles'], $db['projects'], $account['handle']),
     ]);
 }
@@ -2197,7 +2467,14 @@ if ($method === 'GET' && $path === '/api/notifications') {
     }
     unset($n);
     $unread = count(array_filter($list, fn($n) => empty($n['read'])));
-    json_out(200, ['notifications' => $list, 'unreadCount' => $unread]);
+    $modOpenReports = 0;
+    if (is_mod_role($u['role'] ?? 'member')) {
+        $mdb = read_moderation();
+        foreach ($mdb['reports'] ?? [] as $r) {
+            if (($r['status'] ?? '') === 'open') $modOpenReports++;
+        }
+    }
+    json_out(200, ['notifications' => $list, 'unreadCount' => $unread, 'modOpenReports' => $modOpenReports]);
 }
 
 if ($method === 'POST' && $path === '/api/notifications/read') {
@@ -2327,6 +2604,7 @@ if ($method === 'POST' && preg_match('#^/api/dm/messages/([^/]+)$#', $path, $m))
         if (strtolower((string)$a['handle']) === $peerKey) { $targetAcc = $a; break; }
     }
     if (!$targetAcc) json_out(404, ['error' => "Producer @$peerHandle not found."]);
+    if (!empty($targetAcc['suspended'])) json_out(403, ['error' => 'Cannot message a suspended account.']);
 
     $mdb = read_messages();
     $msg = [
@@ -2342,6 +2620,514 @@ if ($method === 'POST' && preg_match('#^/api/dm/messages/([^/]+)$#', $path, $m))
 
     add_notification($targetAcc['handle'], $meRaw, 'dm', "@$meRaw sent you a message", $text, '#/dm/' . rawurlencode($meRaw));
     json_out(201, ['message' => $msg]);
+}
+
+// ============================================================================
+// Reporting & Moderation API Routes
+// ============================================================================
+
+if ($method === 'POST' && $path === '/api/reports') {
+    $u = require_auth();
+    $b = read_json_body();
+    $targetType = strtolower(trim((string)($b['targetType'] ?? '')));
+    if (!in_array($targetType, ['project', 'comment', 'profile'], true)) {
+        json_out(400, ['error' => 'Invalid report target type.']);
+    }
+    $targetId = sanitize_text((string)($b['targetId'] ?? ''), 120);
+    $projectId = sanitize_text((string)($b['projectId'] ?? ''), 120);
+    $trackId = sanitize_text((string)($b['trackId'] ?? ''), 120);
+    $reason = sanitize_text((string)($b['reason'] ?? 'other'), 60) ?: 'other';
+    $details = sanitize_text((string)($b['details'] ?? ''), 600);
+    $reporter = $u['handle'];
+
+    $targetLabel = $targetId;
+    $targetHandle = '';
+    $link = '#/';
+    $resolvedProjectId = $projectId;
+    $resolvedTrackId = $trackId;
+
+    $db = read_db();
+    if ($targetType === 'project') {
+        $pr = null;
+        $lookupId = $targetId !== '' ? $targetId : $projectId;
+        foreach ($db['projects'] ?? [] as $cand) {
+            if (($cand['id'] ?? '') === $lookupId) { $pr = $cand; break; }
+        }
+        if (!$pr) json_out(404, ['error' => 'Project not found.']);
+        $resolvedProjectId = (string)$pr['id'];
+        $targetHandle = (string)($pr['owner'] ?? '');
+        $targetLabel = ($pr['title'] ?? 'Project') . ' (@' . $targetHandle . ')';
+        $link = '#/p/' . $pr['id'];
+    } elseif ($targetType === 'comment') {
+        $pr = null; $tr = null; $cm = null;
+        foreach ($db['projects'] ?? [] as $cand) {
+            if (($cand['id'] ?? '') === $projectId) { $pr = $cand; break; }
+        }
+        if ($pr) {
+            foreach ($pr['tracks'] ?? [] as $candTr) {
+                if (($candTr['id'] ?? '') === $trackId) { $tr = $candTr; break; }
+            }
+        }
+        if ($tr) {
+            foreach ($tr['comments'] ?? [] as $candCm) {
+                if (($candCm['id'] ?? '') === $targetId) { $cm = $candCm; break; }
+            }
+        }
+        if (!$pr || !$tr || !$cm) json_out(404, ['error' => 'Note not found.']);
+        $resolvedProjectId = (string)$pr['id'];
+        $resolvedTrackId = (string)$tr['id'];
+        $targetHandle = (string)($cm['author'] ?? '');
+        $targetLabel = 'Note by @' . $targetHandle . ': "' . substr((string)($cm['body'] ?? ''), 0, 80) . '"';
+        $link = '#/p/' . $pr['id'];
+    } elseif ($targetType === 'profile') {
+        $handle = sanitize_handle($targetId !== '' ? $targetId : (string)($b['targetHandle'] ?? ''), '');
+        if ($handle === '') json_out(400, ['error' => 'Invalid producer handle.']);
+        $targetHandle = $handle;
+        $targetLabel = '@' . $handle;
+        $link = '#/u/' . rawurlencode($handle);
+    }
+
+    if ($targetHandle !== '' && strtolower($targetHandle) === strtolower($reporter)) {
+        json_out(400, ['error' => 'You cannot report your own content.']);
+    }
+
+    $storedTargetId = $targetType === 'profile' ? $targetHandle : $targetId;
+    $mdb = read_moderation();
+    foreach ($mdb['reports'] ?? [] as $r) {
+        if (($r['status'] ?? '') === 'open'
+            && strtolower((string)($r['reporter'] ?? '')) === strtolower($reporter)
+            && ($r['targetType'] ?? '') === $targetType
+            && ($r['targetId'] ?? '') === $storedTargetId) {
+            json_out(409, ['error' => 'You already have an open report for this item.']);
+        }
+    }
+
+    $report = [
+        'id' => 'rp_' . base_convert((string)time(), 10, 36) . '_' . bin2hex(random_bytes(3)),
+        'targetType' => $targetType,
+        'targetId' => $storedTargetId,
+        'projectId' => $resolvedProjectId,
+        'trackId' => $resolvedTrackId,
+        'targetHandle' => $targetHandle,
+        'targetLabel' => $targetLabel,
+        'link' => $link,
+        'reason' => $reason,
+        'details' => $details,
+        'reporter' => $reporter,
+        'status' => 'open',
+        'resolutionNote' => '',
+        'resolvedBy' => '',
+        'resolvedAt' => null,
+        'createdAt' => iso_now(),
+    ];
+    array_unshift($mdb['reports'], $report);
+    if (count($mdb['reports']) > 500) $mdb['reports'] = array_slice($mdb['reports'], 0, 500);
+    write_moderation($mdb);
+
+    notify_moderators($reporter, 'report', "@$reporter reported $targetType: $targetLabel", $details ?: $reason, '#/mod');
+    json_out(201, ['report' => $report]);
+}
+
+if ($method === 'POST' && $path === '/api/mod/claim') {
+    $u = require_auth();
+    $b = read_json_body();
+    $code = is_string($b['code'] ?? null) ? trim($b['code']) : '';
+    if ($code === '') json_out(400, ['error' => 'Enter a setup or moderator code.']);
+
+    $adminSetupCode = get_effective_admin_setup_code();
+    $mdb = read_moderation();
+    $adb = read_accounts();
+    $accIdx = null;
+    foreach ($adb['accounts'] as $i => $a) {
+        if (($a['id'] ?? '') === $u['id']) { $accIdx = $i; break; }
+    }
+    if ($accIdx === null) json_out(404, ['error' => 'Account not found.']);
+
+    if ($adminSetupCode !== '' && hash_equals($adminSetupCode, $code)) {
+        $nextRole = 'admin';
+        $codePath = $DATA_DIR . '/admin_code.txt';
+        if (trim((string)(getenv('EPHORIA_ADMIN_CODE') ?: '')) === '' && is_file($codePath)) {
+            @unlink($codePath);
+        }
+    } elseif (!empty($mdb['modCode']) && hash_equals((string)$mdb['modCode'], $code)) {
+        $nextRole = ($adb['accounts'][$accIdx]['role'] ?? 'member') === 'admin' ? 'admin' : 'moderator';
+    } else {
+        json_out(403, ['error' => 'Invalid setup or moderator code.']);
+    }
+
+    $adb['accounts'][$accIdx]['role'] = $nextRole;
+    write_accounts($adb);
+    append_audit_log($mdb, $adb['accounts'][$accIdx]['handle'], 'claim_role', '@' . $adb['accounts'][$accIdx]['handle'], "Claimed $nextRole access via code");
+    write_moderation($mdb);
+    json_out(200, ['ok' => true, 'user' => sanitize_account($adb['accounts'][$accIdx])]);
+}
+
+if ($method === 'GET' && $path === '/api/mod/overview') {
+    $u = require_mod();
+    $mdb = read_moderation();
+    $db = read_db();
+    $adb = read_accounts();
+    $pdb = read_profiles();
+    $profMap = [];
+    foreach ($pdb['profiles'] ?? [] as $p) {
+        $profMap[strtolower((string)($p['handle'] ?? ''))] = $p;
+    }
+    $featuredSet = array_flip($mdb['featuredProjectIds'] ?? []);
+
+    $rawProjs = $db['projects'] ?? [];
+    usort($rawProjs, fn($a, $b) => strtotime((string)($b['updatedAt'] ?? $b['createdAt'])) <=> strtotime((string)($a['updatedAt'] ?? $a['createdAt'])));
+    $projects = [];
+    $recentComments = [];
+    foreach ($rawProjs as $pr) {
+        $cCount = 0;
+        foreach ($pr['tracks'] ?? [] as $tr) {
+            foreach ($tr['comments'] ?? [] as $cm) {
+                $cCount++;
+                $recentComments[] = [
+                    'id' => $cm['id'] ?? '',
+                    'projectId' => $pr['id'] ?? '',
+                    'projectTitle' => censor_text((string)($pr['title'] ?? '')),
+                    'trackId' => $tr['id'] ?? '',
+                    'trackTitle' => censor_text((string)($tr['title'] ?? '')),
+                    'author' => $cm['author'] ?? '',
+                    'body' => censor_text((string)($cm['body'] ?? '')),
+                    'createdAt' => $cm['createdAt'] ?? '',
+                ];
+            }
+        }
+        $projects[] = [
+            'id' => $pr['id'] ?? '',
+            'title' => censor_text((string)($pr['title'] ?? '')),
+            'owner' => $pr['owner'] ?? '',
+            'visibility' => $pr['visibility'] ?? 'private',
+            'description' => substr(censor_text((string)($pr['description'] ?? '')), 0, 160),
+            'cover' => $pr['cover'] ?? null,
+            'trackCount' => count($pr['tracks'] ?? []),
+            'commentCount' => $cCount,
+            'featured' => isset($featuredSet[$pr['id'] ?? '']),
+            'isPotd' => ($mdb['potdProjectId'] ?? null) === ($pr['id'] ?? ''),
+            'createdAt' => $pr['createdAt'] ?? '',
+            'updatedAt' => $pr['updatedAt'] ?? '',
+        ];
+    }
+    usort($recentComments, fn($a, $b) => strtotime((string)$b['createdAt']) <=> strtotime((string)$a['createdAt']));
+    $recentComments = array_slice($recentComments, 0, 80);
+
+    $accounts = [];
+    foreach ($adb['accounts'] ?? [] as $a) {
+        $key = strtolower((string)($a['handle'] ?? ''));
+        $prof = $profMap[$key] ?? null;
+        $pCount = 0;
+        foreach ($rawProjs as $pr) {
+            if (strtolower((string)($pr['owner'] ?? '')) === $key) $pCount++;
+        }
+        $accounts[] = [
+            'handle' => $a['handle'],
+            'displayName' => censor_text((string)($prof['displayName'] ?? $a['handle'])),
+            'role' => $a['role'] ?? 'member',
+            'suspended' => !empty($a['suspended']),
+            'suspendedReason' => !empty($a['suspended']) ? (string)($a['suspendedReason'] ?? '') : '',
+            'projectCount' => $pCount,
+            'createdAt' => $a['createdAt'] ?? '',
+        ];
+    }
+    usort($accounts, static function ($a, $b) {
+        $rank = ['admin' => 0, 'moderator' => 1, 'member' => 2];
+        $ra = $rank[$a['role']] ?? 2;
+        $rb = $rank[$b['role']] ?? 2;
+        if ($ra !== $rb) return $ra <=> $rb;
+        return strcasecmp((string)$a['handle'], (string)$b['handle']);
+    });
+
+    $removedSet = array_flip(array_map(static fn($w) => strtolower((string)$w), $mdb['removedDefaultWords'] ?? []));
+    $defaultWords = array_map(static fn($w) => ['word' => $w, 'enabled' => !isset($removedSet[strtolower($w)])], DEFAULT_CENSOR_WORDS);
+
+    $openCount = 0;
+    foreach ($mdb['reports'] ?? [] as $r) {
+        if (($r['status'] ?? '') === 'open') $openCount++;
+    }
+
+    $resp = [
+        'openReportCount' => $openCount,
+        'reports' => $mdb['reports'] ?? [],
+        'projects' => $projects,
+        'recentComments' => $recentComments,
+        'accounts' => $accounts,
+        'featuredIds' => $mdb['featuredProjectIds'] ?? [],
+        'potdProjectId' => $mdb['potdProjectId'] ?? null,
+        'wordFilter' => [
+            'activeCount' => count(get_active_censor_words($mdb)),
+            'customWords' => $mdb['customBlockedWords'] ?? [],
+            'defaultWords' => $defaultWords,
+        ],
+        'auditLog' => array_slice($mdb['auditLog'] ?? [], 0, 100),
+    ];
+    if (is_admin_role($u['role'] ?? 'member')) {
+        $resp['modCode'] = (string)($mdb['modCode'] ?? '');
+    }
+    json_out(200, $resp);
+}
+
+if ($method === 'PATCH' && preg_match('#^/api/mod/reports/([^/]+)$#', $path, $m)) {
+    $u = require_mod();
+    $rid = urldecode($m[1]);
+    $b = read_json_body();
+    $status = strtolower(trim((string)($b['status'] ?? '')));
+    if (!in_array($status, ['open', 'resolved', 'dismissed'], true)) {
+        json_out(400, ['error' => 'Invalid report status.']);
+    }
+    $mdb = read_moderation();
+    $found = null;
+    foreach ($mdb['reports'] as &$r) {
+        if (($r['id'] ?? '') === $rid) {
+            $r['status'] = $status;
+            $r['resolutionNote'] = sanitize_text((string)($b['note'] ?? ''), 240);
+            $r['resolvedBy'] = $status === 'open' ? '' : $u['handle'];
+            $r['resolvedAt'] = $status === 'open' ? null : iso_now();
+            $found = $r;
+            break;
+        }
+    }
+    unset($r);
+    if (!$found) json_out(404, ['error' => 'Report not found.']);
+    append_audit_log($mdb, $u['handle'], 'report_' . $status, (string)($found['targetLabel'] ?? $rid), $found['resolutionNote'] ?: "Marked report $status");
+    write_moderation($mdb);
+    json_out(200, ['report' => $found]);
+}
+
+if ($method === 'POST' && preg_match('#^/api/mod/projects/([^/]+)/action$#', $path, $m)) {
+    $u = require_mod();
+    $pid = urldecode($m[1]);
+    $b = read_json_body();
+    $action = strtolower(trim((string)($b['action'] ?? '')));
+    $db = read_db();
+    $idx = null;
+    foreach ($db['projects'] as $i => $pr) {
+        if (($pr['id'] ?? '') === $pid) { $idx = $i; break; }
+    }
+    if ($idx === null) json_out(404, ['error' => 'Project not found.']);
+    $proj = &$db['projects'][$idx];
+    $mdb = read_moderation();
+
+    if ($action === 'feature') {
+        if (($proj['visibility'] ?? 'private') !== 'public') {
+            json_out(400, ['error' => 'Only public projects can be featured on feeds.']);
+        }
+        if (!in_array($pid, $mdb['featuredProjectIds'], true)) {
+            array_unshift($mdb['featuredProjectIds'], $pid);
+        }
+        append_audit_log($mdb, $u['handle'], 'feature_project', ($proj['title'] ?? '') . ' (@' . ($proj['owner'] ?? '') . ')', 'Added to Featured feed shelf');
+        write_moderation($mdb);
+        add_notification((string)$proj['owner'], $u['handle'], 'featured', 'Your project "' . ($proj['title'] ?? 'project') . '" is now Featured', '', '#/p/' . $pid);
+        json_out(200, ['ok' => true, 'featured' => true, 'featuredIds' => $mdb['featuredProjectIds']]);
+    }
+
+    if ($action === 'unfeature') {
+        $mdb['featuredProjectIds'] = array_values(array_filter($mdb['featuredProjectIds'], static fn($fid) => $fid !== $pid));
+        append_audit_log($mdb, $u['handle'], 'unfeature_project', ($proj['title'] ?? '') . ' (@' . ($proj['owner'] ?? '') . ')', 'Removed from Featured feed shelf');
+        write_moderation($mdb);
+        json_out(200, ['ok' => true, 'featured' => false, 'featuredIds' => $mdb['featuredProjectIds']]);
+    }
+
+    if ($action === 'set_potd') {
+        if (($proj['visibility'] ?? 'private') !== 'public') {
+            json_out(400, ['error' => 'Only public projects can be set as Project of the Day.']);
+        }
+        $mdb['potdProjectId'] = $pid;
+        append_audit_log($mdb, $u['handle'], 'set_potd', ($proj['title'] ?? '') . ' (@' . ($proj['owner'] ?? '') . ')', 'Pinned as Project of the Day');
+        write_moderation($mdb);
+        add_notification((string)$proj['owner'], $u['handle'], 'featured', '"' . ($proj['title'] ?? 'project') . '" was picked as Project of the Day', '', '#/p/' . $pid);
+        json_out(200, ['ok' => true, 'potdProjectId' => $pid]);
+    }
+
+    if ($action === 'clear_potd') {
+        $mdb['potdProjectId'] = null;
+        append_audit_log($mdb, $u['handle'], 'clear_potd', ($proj['title'] ?? '') . ' (@' . ($proj['owner'] ?? '') . ')', 'Reverted Project of the Day to automatic pick');
+        write_moderation($mdb);
+        json_out(200, ['ok' => true, 'potdProjectId' => null]);
+    }
+
+    if ($action === 'set_visibility') {
+        $vis = strtolower(trim((string)($b['visibility'] ?? '')));
+        if (!in_array($vis, VALID_VISIBILITY, true)) json_out(400, ['error' => 'Invalid visibility.']);
+        $proj['visibility'] = $vis;
+        $proj['updatedAt'] = iso_now();
+        write_db($db);
+        if ($vis !== 'public') {
+            $mdb['featuredProjectIds'] = array_values(array_filter($mdb['featuredProjectIds'], static fn($fid) => $fid !== $pid));
+            if (($mdb['potdProjectId'] ?? null) === $pid) $mdb['potdProjectId'] = null;
+        }
+        append_audit_log($mdb, $u['handle'], 'set_visibility', ($proj['title'] ?? '') . ' (@' . ($proj['owner'] ?? '') . ')', "Changed visibility to $vis");
+        write_moderation($mdb);
+        json_out(200, ['ok' => true, 'visibility' => $vis]);
+    }
+
+    if ($action === 'delete') {
+        $owner = (string)($proj['owner'] ?? '');
+        $title = (string)($proj['title'] ?? '');
+        array_splice($db['projects'], $idx, 1);
+        write_db($db);
+        $mdb['featuredProjectIds'] = array_values(array_filter($mdb['featuredProjectIds'], static fn($fid) => $fid !== $pid));
+        if (($mdb['potdProjectId'] ?? null) === $pid) $mdb['potdProjectId'] = null;
+        append_audit_log($mdb, $u['handle'], 'delete_project', "$title (@$owner)", sanitize_text((string)($b['reason'] ?? 'Removed by moderator'), 180));
+        write_moderation($mdb);
+        add_notification($owner, $u['handle'], 'moderation', "A moderator removed \"$title\"", '', '#/');
+        json_out(200, ['ok' => true]);
+    }
+
+    json_out(400, ['error' => 'Unknown moderation action.']);
+}
+
+if ($method === 'DELETE' && $path === '/api/mod/comments') {
+    $u = require_mod();
+    $b = read_json_body();
+    $pid = (string)($b['projectId'] ?? '');
+    $tid = (string)($b['trackId'] ?? '');
+    $cid = (string)($b['commentId'] ?? '');
+    $db = read_db();
+    $pIdx = null; $tIdx = null;
+    foreach ($db['projects'] as $i => $pr) {
+        if (($pr['id'] ?? '') === $pid) { $pIdx = $i; break; }
+    }
+    if ($pIdx === null) json_out(404, ['error' => 'Project not found.']);
+    $proj = &$db['projects'][$pIdx];
+    foreach ($proj['tracks'] ?? [] as $j => $tr) {
+        if (($tr['id'] ?? '') === $tid) { $tIdx = $j; break; }
+    }
+    if ($tIdx === null) json_out(404, ['error' => 'Track not found.']);
+    $comments = &$proj['tracks'][$tIdx]['comments'];
+    $targetCm = null;
+    foreach ($comments ?? [] as $cm) {
+        if (($cm['id'] ?? '') === $cid) { $targetCm = $cm; break; }
+    }
+    if (!$targetCm) json_out(404, ['error' => 'Note not found.']);
+    $comments = array_values(array_filter($comments, static fn($cm) => ($cm['id'] ?? '') !== $cid && ($cm['parentId'] ?? '') !== $cid));
+    write_db($db);
+
+    $mdb = read_moderation();
+    append_audit_log($mdb, $u['handle'], 'delete_comment', '@' . ($targetCm['author'] ?? '') . ' on ' . ($proj['title'] ?? ''), substr((string)($targetCm['body'] ?? ''), 0, 120));
+    write_moderation($mdb);
+    json_out(200, ['ok' => true]);
+}
+
+if ($method === 'POST' && preg_match('#^/api/mod/users/([^/]+)/suspend$#', $path, $m)) {
+    $u = require_mod();
+    $targetHandle = sanitize_handle(urldecode($m[1]), '');
+    $targetKey = strtolower($targetHandle);
+    if ($targetKey === '') json_out(400, ['error' => 'Invalid handle.']);
+    if ($targetKey === strtolower($u['handle'])) json_out(400, ['error' => 'You cannot suspend your own account.']);
+
+    $adb = read_accounts();
+    $accIdx = null;
+    foreach ($adb['accounts'] as $i => $a) {
+        if (strtolower((string)$a['handle']) === $targetKey) { $accIdx = $i; break; }
+    }
+    if ($accIdx === null) json_out(404, ['error' => 'Account not found.']);
+    if (($adb['accounts'][$accIdx]['role'] ?? 'member') === 'admin') {
+        json_out(400, ['error' => 'Demote this admin before suspending.']);
+    }
+
+    $b = read_json_body();
+    $suspend = ($b['suspended'] ?? true) !== false;
+    $reason = sanitize_text((string)($b['reason'] ?? ''), 200);
+    $adb['accounts'][$accIdx]['suspended'] = $suspend;
+    $adb['accounts'][$accIdx]['suspendedReason'] = $suspend ? $reason : '';
+    $adb['accounts'][$accIdx]['suspendedAt'] = $suspend ? iso_now() : null;
+    $adb['accounts'][$accIdx]['suspendedBy'] = $suspend ? $u['handle'] : '';
+    write_accounts($adb);
+
+    if ($suspend) revoke_all_user_sessions((string)$adb['accounts'][$accIdx]['id']);
+
+    $mdb = read_moderation();
+    append_audit_log($mdb, $u['handle'], $suspend ? 'suspend_user' : 'unsuspend_user', '@' . $adb['accounts'][$accIdx]['handle'], $suspend ? ($reason ?: 'Account suspended') : 'Suspension lifted');
+    write_moderation($mdb);
+    json_out(200, ['ok' => true, 'suspended' => $suspend, 'suspendedReason' => $adb['accounts'][$accIdx]['suspendedReason']]);
+}
+
+if ($method === 'POST' && preg_match('#^/api/mod/users/([^/]+)/role$#', $path, $m)) {
+    $u = require_admin();
+    $targetHandle = sanitize_handle(urldecode($m[1]), '');
+    $targetKey = strtolower($targetHandle);
+    $b = read_json_body();
+    $role = strtolower(trim((string)($b['role'] ?? '')));
+    if (!in_array($role, ['member', 'moderator', 'admin'], true)) {
+        json_out(400, ['error' => 'Invalid role.']);
+    }
+    $adb = read_accounts();
+    $accIdx = null;
+    $adminCount = 0;
+    foreach ($adb['accounts'] as $i => $a) {
+        if (($a['role'] ?? 'member') === 'admin') $adminCount++;
+        if (strtolower((string)$a['handle']) === $targetKey) $accIdx = $i;
+    }
+    if ($accIdx === null) json_out(404, ['error' => 'Account not found.']);
+    $prevRole = $adb['accounts'][$accIdx]['role'] ?? 'member';
+    if ($prevRole === 'admin' && $role !== 'admin' && $adminCount <= 1) {
+        json_out(400, ['error' => 'At least one admin account must remain.']);
+    }
+
+    $adb['accounts'][$accIdx]['role'] = $role;
+    write_accounts($adb);
+
+    $mdb = read_moderation();
+    append_audit_log($mdb, $u['handle'], 'change_role', '@' . $adb['accounts'][$accIdx]['handle'], "$prevRole -> $role");
+    write_moderation($mdb);
+    if ($role !== 'member' && strtolower((string)$adb['accounts'][$accIdx]['handle']) !== strtolower($u['handle'])) {
+        add_notification((string)$adb['accounts'][$accIdx]['handle'], $u['handle'], 'moderation', "@{$u['handle']} granted you $role access", '', '#/mod');
+    }
+    json_out(200, ['ok' => true, 'handle' => $adb['accounts'][$accIdx]['handle'], 'role' => $role]);
+}
+
+if ($method === 'POST' && $path === '/api/mod/words') {
+    $u = require_mod();
+    $b = read_json_body();
+    $action = strtolower(trim((string)($b['action'] ?? '')));
+    $word = preg_replace('/\s+/', ' ', strtolower(trim((string)($b['word'] ?? ''))));
+    if (strlen($word) < 2 || strlen($word) > 40) {
+        json_out(400, ['error' => 'Word must be 2–40 characters.']);
+    }
+    $mdb = read_moderation();
+    $isDefault = in_array($word, DEFAULT_CENSOR_WORDS, true);
+
+    if ($action === 'add') {
+        if ($isDefault) {
+            $mdb['removedDefaultWords'] = array_values(array_filter($mdb['removedDefaultWords'], static fn($w) => strtolower((string)$w) !== $word));
+        } elseif (!in_array($word, array_map('strtolower', $mdb['customBlockedWords']), true)) {
+            $mdb['customBlockedWords'][] = $word;
+        }
+    } elseif ($action === 'remove') {
+        $mdb['customBlockedWords'] = array_values(array_filter($mdb['customBlockedWords'], static fn($w) => strtolower((string)$w) !== $word));
+        if ($isDefault && !in_array($word, array_map('strtolower', $mdb['removedDefaultWords']), true)) {
+            $mdb['removedDefaultWords'][] = $word;
+        }
+    } elseif ($action === 'restore_default') {
+        $mdb['removedDefaultWords'] = array_values(array_filter($mdb['removedDefaultWords'], static fn($w) => strtolower((string)$w) !== $word));
+    } else {
+        json_out(400, ['error' => 'Invalid word action.']);
+    }
+
+    append_audit_log($mdb, $u['handle'], 'word_' . $action, $word, "$action \"$word\" in word filter");
+    write_moderation($mdb);
+    $removedSet = array_flip(array_map(static fn($w) => strtolower((string)$w), $mdb['removedDefaultWords'] ?? []));
+    json_out(200, [
+        'ok' => true,
+        'wordFilter' => [
+            'activeCount' => count(get_active_censor_words($mdb)),
+            'customWords' => $mdb['customBlockedWords'],
+            'defaultWords' => array_map(static fn($w) => ['word' => $w, 'enabled' => !isset($removedSet[$w])], DEFAULT_CENSOR_WORDS),
+        ],
+    ]);
+}
+
+if ($method === 'POST' && $path === '/api/mod/code') {
+    $u = require_admin();
+    $b = read_json_body();
+    $modCode = is_string($b['modCode'] ?? null) ? substr(trim($b['modCode']), 0, 64) : '';
+    $mdb = read_moderation();
+    $mdb['modCode'] = $modCode;
+    append_audit_log($mdb, $u['handle'], 'update_mod_code', 'Moderator invite code', $modCode !== '' ? 'Updated moderator invite code' : 'Cleared moderator invite code');
+    write_moderation($mdb);
+    json_out(200, ['ok' => true, 'modCode' => $modCode]);
 }
 
 json_out(404, ['error' => 'Not found']);

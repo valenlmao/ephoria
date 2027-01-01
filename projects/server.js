@@ -96,6 +96,14 @@ function writeSessions(data) {
   writeJsonAtomic(SESSIONS_PATH, data);
 }
 
+function isModRole(role) {
+  return role === "admin" || role === "moderator";
+}
+
+function isAdminRole(role) {
+  return role === "admin";
+}
+
 function sanitizeAccount(acc) {
   if (!acc) return null;
   return {
@@ -103,6 +111,8 @@ function sanitizeAccount(acc) {
     handle: acc.handle,
     email: acc.email,
     role: acc.role || "member",
+    suspended: Boolean(acc.suspended),
+    suspendedReason: acc.suspended ? String(acc.suspendedReason || "") : "",
     createdAt: acc.createdAt,
   };
 }
@@ -221,7 +231,7 @@ app.use((req, res, next) => {
   if (!sess) return next();
   const adb = readAccounts();
   const acc = adb.accounts.find((a) => a.id === sess.userId);
-  if (acc) {
+  if (acc && !acc.suspended) {
     req.authUser = sanitizeAccount(acc);
     req.authSessionId = getSessionId(sess);
     if (req.path.startsWith("/api/")) {
@@ -243,6 +253,18 @@ function requireAuth(req, res, next) {
   next();
 }
 
+function requireMod(req, res, next) {
+  if (!req.authUser) return res.status(401).json({ error: "Sign in required." });
+  if (!isModRole(req.authUser.role)) return res.status(403).json({ error: "Moderator access required." });
+  next();
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.authUser) return res.status(401).json({ error: "Sign in required." });
+  if (!isAdminRole(req.authUser.role)) return res.status(403).json({ error: "Admin access required." });
+  next();
+}
+
 // Strict direct upload policy: .mp3 audio and standard raster images only.
 const IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif"]);
 const IMAGE_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"]);
@@ -253,7 +275,10 @@ const VALID_VISIBILITY = new Set(["public", "unlisted", "private"]);
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
-const CENSOR_WORDS = [
+const MODERATION_PATH = path.join(DATA_DIR, "moderation.json");
+const ADMIN_CODE_PATH = path.join(DATA_DIR, "admin_code.txt");
+
+const DEFAULT_CENSOR_WORDS = [
   "fuck", "fucker", "fucking", "motherfucker", "shit", "bullshit", "shitty",
   "bitch", "bitches", "asshole", "bastard", "cunt", "dick", "cock", "pussy",
   "whore", "slut", "fag", "faggot", "nigger", "nigga", "retard", "retarded", "kys",
@@ -261,11 +286,139 @@ const CENSOR_WORDS = [
   "pepek", "lonte", "perek", "pelacur", "goblok", "goblog", "tolol",
   "keparat", "jancok", "jancuk", "kimak", "pukimak", "pantek", "asu",
 ];
-const CENSOR_RE = new RegExp(`\\b(${CENSOR_WORDS.join("|")})(?:s|es|ed|ing|er|ers|nya|an)?\\b`, "gi");
+
+let cachedCensorKey = "";
+let cachedCensorRe = null;
+
+function defaultModerationData() {
+  return {
+    reports: [],
+    customBlockedWords: [],
+    removedDefaultWords: [],
+    featuredProjectIds: [],
+    potdProjectId: null,
+    modCode: "",
+    auditLog: [],
+  };
+}
+
+function normalizeModerationData(raw) {
+  const base = defaultModerationData();
+  if (!raw || typeof raw !== "object") return base;
+  return {
+    reports: Array.isArray(raw.reports) ? raw.reports : [],
+    customBlockedWords: Array.isArray(raw.customBlockedWords) ? raw.customBlockedWords : [],
+    removedDefaultWords: Array.isArray(raw.removedDefaultWords) ? raw.removedDefaultWords : [],
+    featuredProjectIds: Array.isArray(raw.featuredProjectIds) ? raw.featuredProjectIds : [],
+    potdProjectId: typeof raw.potdProjectId === "string" && raw.potdProjectId ? raw.potdProjectId : null,
+    modCode: typeof raw.modCode === "string" ? raw.modCode : "",
+    auditLog: Array.isArray(raw.auditLog) ? raw.auditLog : [],
+  };
+}
+
+function readModeration() {
+  if (!fs.existsSync(MODERATION_PATH)) {
+    const seed = defaultModerationData();
+    writeJsonAtomic(MODERATION_PATH, seed);
+    return seed;
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(MODERATION_PATH, "utf8"));
+    return normalizeModerationData(parsed);
+  } catch {
+    const seed = defaultModerationData();
+    writeJsonAtomic(MODERATION_PATH, seed);
+    return seed;
+  }
+}
+
+function writeModeration(data) {
+  cachedCensorKey = "";
+  cachedCensorRe = null;
+  writeJsonAtomic(MODERATION_PATH, normalizeModerationData(data));
+}
+
+function getEffectiveAdminSetupCode() {
+  const envCode = String(process.env.EPHORIA_ADMIN_CODE || "").trim();
+  if (envCode) return envCode;
+  const adb = readAccounts();
+  const hasAdmin = (adb.accounts || []).some((a) => a.role === "admin");
+  if (fs.existsSync(ADMIN_CODE_PATH)) {
+    return fs.readFileSync(ADMIN_CODE_PATH, "utf8").trim();
+  }
+  if (!hasAdmin) {
+    const code = crypto.randomBytes(8).toString("hex").toUpperCase();
+    fs.writeFileSync(ADMIN_CODE_PATH, code + "\n", "utf8");
+    return code;
+  }
+  return "";
+}
+
+function escapeRegExpStr(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function getActiveCensorWords(mdb = null) {
+  const mod = mdb || readModeration();
+  const removed = new Set((mod.removedDefaultWords || []).map((w) => String(w || "").trim().toLowerCase()).filter(Boolean));
+  const out = [];
+  const seen = new Set();
+  for (const w of DEFAULT_CENSOR_WORDS) {
+    const lw = w.toLowerCase();
+    if (removed.has(lw) || seen.has(lw)) continue;
+    seen.add(lw);
+    out.push(lw);
+  }
+  for (const w of mod.customBlockedWords || []) {
+    const lw = String(w || "").trim().toLowerCase();
+    if (lw.length < 2 || seen.has(lw)) continue;
+    seen.add(lw);
+    out.push(lw);
+  }
+  return out;
+}
+
+function getCensorRegex() {
+  const words = getActiveCensorWords();
+  const key = words.join("|");
+  if (cachedCensorRe && cachedCensorKey === key) return cachedCensorRe;
+  cachedCensorKey = key;
+  if (!words.length) {
+    cachedCensorRe = null;
+    return null;
+  }
+  const escaped = words.map(escapeRegExpStr);
+  cachedCensorRe = new RegExp(`\\b(${escaped.join("|")})(?:s|es|ed|ing|er|ers|nya|an)?\\b`, "gi");
+  return cachedCensorRe;
+}
 
 function censorText(text) {
   if (!text) return "";
-  return text.replace(CENSOR_RE, (w) => (w.length <= 2 ? "*".repeat(w.length) : w[0] + "*".repeat(w.length - 1)));
+  const re = getCensorRegex();
+  if (!re) return String(text);
+  return String(text).replace(re, (w) => (w.length <= 2 ? "*".repeat(w.length) : w[0] + "*".repeat(w.length - 1)));
+}
+
+function appendAuditLog(mdb, { actor, action, target = "", details = "" }) {
+  if (!Array.isArray(mdb.auditLog)) mdb.auditLog = [];
+  mdb.auditLog.unshift({
+    id: `au_${Date.now().toString(36)}_${crypto.randomBytes(2).toString("hex")}`,
+    actor: String(actor || "system"),
+    action: String(action || ""),
+    target: String(target || "").slice(0, 120),
+    details: String(details || "").slice(0, 240),
+    createdAt: new Date().toISOString(),
+  });
+  if (mdb.auditLog.length > 200) mdb.auditLog = mdb.auditLog.slice(0, 200);
+}
+
+function getSuspendedHandleSet(adb = null) {
+  const data = adb || readAccounts();
+  const set = new Set();
+  for (const a of data.accounts || []) {
+    if (a?.suspended && a.handle) set.add(String(a.handle).toLowerCase());
+  }
+  return set;
 }
 
 function sanitizeText(val, maxLen = 4000) {
@@ -523,6 +676,21 @@ function notifyMentions({ text, actor, contextTitle, link = "#/", excludeLower =
   }
 }
 
+function notifyModerators({ actor, type = "report", title, body = "", link = "#/mod" }) {
+  const adb = readAccounts();
+  for (const acc of adb.accounts || []) {
+    if (!acc || acc.suspended || !isModRole(acc.role)) continue;
+    addNotification({
+      recipient: acc.handle,
+      actor: actor || acc.handle,
+      type,
+      title,
+      body,
+      link,
+    });
+  }
+}
+
 function readMessages() {
   if (!fs.existsSync(MESSAGES_PATH)) return { messages: [] };
   try {
@@ -590,7 +758,9 @@ function totalDuration(project) {
   return Number(sum.toFixed(1));
 }
 
-function summarize(project) {
+function summarize(project, modData = null) {
+  const mdb = modData || readModeration();
+  const featuredSet = new Set(mdb.featuredProjectIds || []);
   let latestVerLabel = "";
   let latestVerTs = 0;
   let commentCount = 0;
@@ -666,10 +836,13 @@ function summarize(project) {
     artist: censorText(String(project.artist || "")),
     notes: censorText(String(project.notes || "")),
     genre: censorText(String(project.genre || "")),
+    description: censorText(String(project.description || "")),
     tracks,
     contributors: Array.isArray(project.contributors) ? project.contributors : [],
     contributorRoles: cleanRoles,
     reposts: cleanReposts,
+    featured: featuredSet.has(project.id),
+    isPotd: mdb.potdProjectId === project.id,
     latestVersionLabel: latestVerLabel,
     activityText,
     commentCount,
@@ -682,7 +855,8 @@ function cmOrEmpty(val) {
   return Array.isArray(val) ? val : [];
 }
 
-function canView(project, user, key) {
+function canView(project, user, key, isMod = false) {
+  if (isMod) return true;
   const u = (user || "").trim().toLowerCase();
   if (project.visibility === "public") return true;
   if (u && ((project.owner || "").toLowerCase() === u || isContributor(project, u))) return true;
@@ -843,6 +1017,9 @@ app.use("/uploads", express.static(UPLOADS_DIR, {
 
 app.get("/api/projects", (req, res) => {
   const db = readDb();
+  const adb = readAccounts();
+  const mdb = readModeration();
+  const suspended = getSuspendedHandleSet(adb);
   const user = (req.authUser?.handle || "").toLowerCase();
   const view = String(req.query.view || "all");
   const followedHandles = new Set();
@@ -855,9 +1032,10 @@ app.get("/api/projects", (req, res) => {
     }
   }
 
-  const canListAll = (p) => p.visibility === "public" || (user && ((p.owner || "").toLowerCase() === user || isContributor(p, user)));
+  const isNotSuspended = (p) => !suspended.has((p.owner || "").toLowerCase());
+  const canListAll = (p) => isNotSuspended(p) && (p.visibility === "public" || (user && ((p.owner || "").toLowerCase() === user || isContributor(p, user))));
   const isMineOrCollab = (p) => user && ((p.owner || "").toLowerCase() === user || isContributor(p, user));
-  const isFollowingProj = (p) => user && p.visibility === "public" && (
+  const isFollowingProj = (p) => user && isNotSuspended(p) && p.visibility === "public" && (
     followedHandles.has((p.owner || "").toLowerCase()) ||
     (Array.isArray(p.contributors) && p.contributors.some((c) => followedHandles.has(String(c || "").toLowerCase()))) ||
     (Array.isArray(p.reposts) && p.reposts.some((rp) => followedHandles.has(String(rp?.handle || "").toLowerCase())))
@@ -877,19 +1055,24 @@ app.get("/api/projects", (req, res) => {
       return p;
     });
   } else if (view === "public") {
-    list = list.filter((p) => p.visibility === "public");
+    list = list.filter((p) => isNotSuspended(p) && p.visibility === "public");
   } else {
     list = list.filter(canListAll);
   }
   list.sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
 
+  const publicSet = new Set(db.projects.filter((p) => isNotSuspended(p) && p.visibility === "public").map((p) => p.id));
+  const featuredIds = (mdb.featuredProjectIds || []).filter((id) => publicSet.has(id));
+  const potdProjectId = mdb.potdProjectId && publicSet.has(mdb.potdProjectId) ? mdb.potdProjectId : null;
+
   res.json({
-    projects: list.map(summarize),
+    projects: list.map((p) => summarize(p, mdb)),
+    moderation: { featuredIds, potdProjectId },
     counts: {
       all: db.projects.filter(canListAll).length,
       following: user ? db.projects.filter(isFollowingProj).length : 0,
       mine: db.projects.filter(isMineOrCollab).length,
-      public: db.projects.filter((p) => p.visibility === "public").length,
+      public: publicSet.size,
     },
   });
 });
@@ -898,7 +1081,12 @@ app.get("/api/projects/:id", (req, res) => {
   const db = readDb();
   const project = db.projects.find((p) => p.id === req.params.id);
   if (!project) return res.status(404).json({ error: "Project not found." });
-  if (!canView(project, req.authUser?.handle || "", req.query.key)) {
+  const isMod = isModRole(req.authUser?.role);
+  const suspended = getSuspendedHandleSet();
+  if (!isMod && suspended.has((project.owner || "").toLowerCase())) {
+    return res.status(403).json({ error: "This project is unavailable." });
+  }
+  if (!canView(project, req.authUser?.handle || "", req.query.key, isMod)) {
     return res.status(403).json({ error: "This project is private or requires a valid share link." });
   }
   res.json({ project: summarize(project) });
@@ -1017,12 +1205,44 @@ app.delete("/api/projects/:id", requireAuth, (req, res) => {
   const db = readDb();
   const idx = db.projects.findIndex((p) => p.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: "Project not found." });
+  const proj = db.projects[idx];
   const user = req.authUser.handle.toLowerCase();
-  if ((db.projects[idx].owner || "").toLowerCase() !== user) {
-    return res.status(403).json({ error: "Only the project owner can delete this project." });
+  const isOwner = (proj.owner || "").toLowerCase() === user;
+  const isMod = isModRole(req.authUser.role);
+  if (!isOwner && !isMod) {
+    return res.status(403).json({ error: "Only the project owner or a moderator can delete this project." });
   }
   db.projects.splice(idx, 1);
   writeDb(db);
+
+  const mdb = readModeration();
+  let modChanged = false;
+  if (mdb.featuredProjectIds.includes(proj.id)) {
+    mdb.featuredProjectIds = mdb.featuredProjectIds.filter((fid) => fid !== proj.id);
+    modChanged = true;
+  }
+  if (mdb.potdProjectId === proj.id) {
+    mdb.potdProjectId = null;
+    modChanged = true;
+  }
+  if (!isOwner && isMod) {
+    appendAuditLog(mdb, {
+      actor: req.authUser.handle,
+      action: "delete_project",
+      target: `${proj.title} (@${proj.owner})`,
+      details: `Removed project ${proj.id}`,
+    });
+    modChanged = true;
+    addNotification({
+      recipient: proj.owner,
+      actor: req.authUser.handle,
+      type: "moderation",
+      title: `A moderator removed "${proj.title}"`,
+      link: "#/",
+    });
+  }
+  if (modChanged) writeModeration(mdb);
+
   res.json({ ok: true });
 });
 
@@ -1300,11 +1520,23 @@ app.delete("/api/projects/:id/tracks/:trackId/comments/:commentId", requireAuth,
   const target = (track.comments || []).find((c) => c.id === req.params.commentId);
   if (!target) return res.status(404).json({ error: "Comment not found." });
   const user = req.authUser.handle.toLowerCase();
-  if (target.author.toLowerCase() !== user && (project.owner || "").toLowerCase() !== user) {
+  const isAllowedOwner = target.author.toLowerCase() === user || (project.owner || "").toLowerCase() === user;
+  const isMod = isModRole(req.authUser.role);
+  if (!isAllowedOwner && !isMod) {
     return res.status(403).json({ error: "Cannot delete this note." });
   }
   track.comments = track.comments.filter((c) => c.id !== target.id && c.parentId !== target.id);
   writeDb(db);
+  if (!isAllowedOwner && isMod) {
+    const mdb = readModeration();
+    appendAuditLog(mdb, {
+      actor: req.authUser.handle,
+      action: "delete_comment",
+      target: `@${target.author} on ${project.title}`,
+      details: String(target.body || "").slice(0, 120),
+    });
+    writeModeration(mdb);
+  }
   res.json({ project: summarize(project) });
 });
 
@@ -1400,10 +1632,19 @@ function buildProfileSummary(profile, allProfiles, allProjects, viewerRaw) {
 app.get("/api/profiles", (req, res) => {
   const pdb = readProfiles();
   const db = readDb();
+  const adb = readAccounts();
+  const suspended = getSuspendedHandleSet(adb);
+  const isMod = isModRole(req.authUser?.role);
   const viewer = req.authUser?.handle || "";
   const q = String(req.query.q || "").trim().toLowerCase();
 
-  let list = pdb.profiles.map((p) => buildProfileSummary(p, pdb.profiles, db.projects, viewer));
+  let list = pdb.profiles
+    .filter((p) => isMod || !suspended.has((p.handle || "").toLowerCase()))
+    .map((p) => {
+      const summary = buildProfileSummary(p, pdb.profiles, db.projects, viewer);
+      const acc = (adb.accounts || []).find((a) => (a.handle || "").toLowerCase() === (p.handle || "").toLowerCase());
+      return { ...summary, suspended: Boolean(acc?.suspended), role: acc?.role || "member" };
+    });
   if (q) {
     list = list.filter((p) =>
       `${p.handle} ${p.displayName} ${p.bio} ${p.gear} ${p.location}`.toLowerCase().includes(q)
@@ -1416,12 +1657,16 @@ app.get("/api/profiles", (req, res) => {
 app.get("/api/profiles/:handle", (req, res) => {
   const pdb = readProfiles();
   const db = readDb();
+  const adb = readAccounts();
   const viewer = req.authUser?.handle || "";
   const viewerKey = viewer.toLowerCase();
+  const isMod = isModRole(req.authUser?.role);
   const targetHandle = sanitizeHandle(req.params.handle, "you");
   const targetKey = targetHandle.toLowerCase();
 
   const existing = pdb.profiles.find((p) => (p.handle || "").toLowerCase() === targetKey);
+  const targetAcc = (adb.accounts || []).find((a) => (a.handle || "").toLowerCase() === targetKey);
+  const isTargetSuspended = Boolean(targetAcc?.suspended);
   const profile = existing || {
     handle: targetHandle,
     displayName: targetHandle,
@@ -1436,28 +1681,42 @@ app.get("/api/profiles/:handle", (req, res) => {
   };
 
   const isSelf = Boolean(viewerKey) && viewerKey === targetKey;
-  const projects = db.projects
-    .filter((pr) => (pr.owner || "").toLowerCase() === targetKey && (isSelf || pr.visibility === "public"))
-    .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))
-    .map(summarize);
+  const projects = (isTargetSuspended && !isMod)
+    ? []
+    : db.projects
+        .filter((pr) => (pr.owner || "").toLowerCase() === targetKey && (isSelf || isMod || pr.visibility === "public"))
+        .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))
+        .map((pr) => summarize(pr));
 
-  const featuredProject = profile.featuredProjectId
+  const featuredProject = (profile.featuredProjectId && (!isTargetSuspended || isMod))
     ? projects.find((pr) => pr.id === profile.featuredProjectId) || null
     : null;
 
+  const suspendedSet = getSuspendedHandleSet(adb);
   const followingList = pdb.profiles
-    .filter((other) => (other.handle || "").toLowerCase() !== targetKey && Array.isArray(other.followers) && other.followers.includes(targetKey))
+    .filter((other) => !suspendedSet.has((other.handle || "").toLowerCase()) && (other.handle || "").toLowerCase() !== targetKey && Array.isArray(other.followers) && other.followers.includes(targetKey))
     .map((other) => buildProfileSummary(other, pdb.profiles, db.projects, viewer));
 
   const profByKey = new Map(pdb.profiles.map((p) => [String(p.handle || "").toLowerCase(), p]));
   const followerKeys = [...new Set((profile.followers || []).map((f) => String(f || "").toLowerCase()).filter(Boolean))];
   const followersList = followerKeys
+    .filter((fk) => !suspendedSet.has(fk))
     .map((fk) => profByKey.get(fk))
     .filter(Boolean)
     .map((other) => buildProfileSummary(other, pdb.profiles, db.projects, viewer));
 
+  const profSummary = buildProfileSummary(profile, pdb.profiles, db.projects, viewer);
+  profSummary.suspended = isTargetSuspended;
+  profSummary.suspendedReason = isMod && isTargetSuspended ? String(targetAcc?.suspendedReason || "") : "";
+  profSummary.role = targetAcc?.role || "member";
+  if (isTargetSuspended && !isMod) {
+    profSummary.projectCount = 0;
+    profSummary.publicProjectCount = 0;
+    profSummary.trackCount = 0;
+  }
+
   res.json({
-    profile: buildProfileSummary(profile, pdb.profiles, db.projects, viewer),
+    profile: profSummary,
     projects,
     featuredProject,
     followingList,
@@ -1553,12 +1812,19 @@ app.post("/api/profiles/:handle/follow", requireAuth, (req, res) => {
 
 // Authentication & Account Management Routes
 app.get("/api/auth/me", (req, res) => {
+  getEffectiveAdminSetupCode();
   if (!req.authUser) return res.json({ user: null, profile: null });
   const pdb = readProfiles();
   const db = readDb();
   const p = ensureProfile(pdb, req.authUser.handle);
+  let modOpenReports = 0;
+  if (isModRole(req.authUser.role)) {
+    const mdb = readModeration();
+    modOpenReports = (mdb.reports || []).filter((r) => r.status === "open").length;
+  }
   return res.json({
     user: req.authUser,
+    modOpenReports,
     profile: buildProfileSummary(p, pdb.profiles, db.projects, req.authUser.handle),
   });
 });
@@ -1633,14 +1899,24 @@ app.post("/api/auth/login", (req, res) => {
   if (!account || !verifyPassword(password, account.salt, account.hash)) {
     return res.status(401).json({ error: "Invalid handle/email or password." });
   }
+  if (account.suspended) {
+    const reason = String(account.suspendedReason || "").trim();
+    return res.status(403).json({ error: reason ? `Account suspended: ${reason}` : "This account has been suspended." });
+  }
 
   const pdb = readProfiles();
   const profile = ensureProfile(pdb, account.handle);
   writeProfiles(pdb);
   const db = readDb();
   createSession(account, res, req);
+  let modOpenReports = 0;
+  if (isModRole(account.role)) {
+    const mdb = readModeration();
+    modOpenReports = (mdb.reports || []).filter((r) => r.status === "open").length;
+  }
   res.json({
     user: sanitizeAccount(account),
+    modOpenReports,
     profile: buildProfileSummary(profile, pdb.profiles, db.projects, account.handle),
   });
 });
@@ -1976,7 +2252,12 @@ app.get("/api/notifications", requireAuth, (req, res) => {
       body: n.body !== undefined ? censorText(String(n.body)) : n.body,
     }));
   const unreadCount = list.filter((n) => !n.read).length;
-  res.json({ notifications: list, unreadCount });
+  let modOpenReports = 0;
+  if (isModRole(req.authUser.role)) {
+    const mdb = readModeration();
+    modOpenReports = (mdb.reports || []).filter((r) => r.status === "open").length;
+  }
+  res.json({ notifications: list, unreadCount, modOpenReports });
 });
 
 app.post("/api/notifications/read", requireAuth, (req, res) => {
@@ -2084,6 +2365,7 @@ app.post("/api/dm/messages/:handle", requireAuth, (req, res) => {
   const adb = readAccounts();
   const targetAcc = adb.accounts.find((a) => a.handle.toLowerCase() === peerKey);
   if (!targetAcc) return res.status(404).json({ error: `Producer @${peerHandle} not found.` });
+  if (targetAcc.suspended) return res.status(403).json({ error: "Cannot message a suspended account." });
 
   const mdb = readMessages();
   const msg = {
@@ -2107,6 +2389,552 @@ app.post("/api/dm/messages/:handle", requireAuth, (req, res) => {
   });
 
   res.status(201).json({ message: msg });
+});
+
+// Reporting & Moderation API Routes
+app.post("/api/reports", requireAuth, (req, res) => {
+  const b = req.body || {};
+  const targetType = String(b.targetType || "").trim().toLowerCase();
+  if (!["project", "comment", "profile"].includes(targetType)) {
+    return res.status(400).json({ error: "Invalid report target type." });
+  }
+  const targetId = sanitizeText(String(b.targetId || ""), 120);
+  const projectId = sanitizeText(String(b.projectId || ""), 120);
+  const trackId = sanitizeText(String(b.trackId || ""), 120);
+  const reason = sanitizeText(String(b.reason || "other"), 60) || "other";
+  const details = sanitizeText(String(b.details || ""), 600);
+  const reporter = req.authUser.handle;
+
+  let targetLabel = targetId;
+  let targetHandle = "";
+  let link = "#/";
+  let resolvedProjectId = projectId;
+  let resolvedTrackId = trackId;
+
+  const db = readDb();
+  if (targetType === "project") {
+    const pr = db.projects.find((p) => p.id === (targetId || projectId));
+    if (!pr) return res.status(404).json({ error: "Project not found." });
+    resolvedProjectId = pr.id;
+    targetHandle = pr.owner || "";
+    targetLabel = `${pr.title} (@${targetHandle})`;
+    link = `#/p/${pr.id}`;
+  } else if (targetType === "comment") {
+    const pr = db.projects.find((p) => p.id === projectId);
+    const tr = pr ? (pr.tracks || []).find((t) => t.id === trackId) : null;
+    const cm = tr ? (tr.comments || []).find((c) => c.id === targetId) : null;
+    if (!pr || !tr || !cm) return res.status(404).json({ error: "Note not found." });
+    resolvedProjectId = pr.id;
+    resolvedTrackId = tr.id;
+    targetHandle = cm.author || "";
+    targetLabel = `Note by @${targetHandle}: "${String(cm.body || "").slice(0, 80)}"`;
+    link = `#/p/${pr.id}`;
+  } else if (targetType === "profile") {
+    const handle = sanitizeHandle(targetId || String(b.targetHandle || ""), "");
+    if (!handle) return res.status(400).json({ error: "Invalid producer handle." });
+    targetHandle = handle;
+    targetLabel = `@${handle}`;
+    link = `#/u/${encodeURIComponent(handle)}`;
+  }
+
+  if (targetHandle && targetHandle.toLowerCase() === reporter.toLowerCase()) {
+    return res.status(400).json({ error: "You cannot report your own content." });
+  }
+
+  const mdb = readModeration();
+  const duplicate = (mdb.reports || []).find(
+    (r) =>
+      r.status === "open" &&
+      String(r.reporter || "").toLowerCase() === reporter.toLowerCase() &&
+      r.targetType === targetType &&
+      r.targetId === (targetType === "profile" ? targetHandle : targetId)
+  );
+  if (duplicate) {
+    return res.status(409).json({ error: "You already have an open report for this item." });
+  }
+
+  const report = {
+    id: `rp_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`,
+    targetType,
+    targetId: targetType === "profile" ? targetHandle : targetId,
+    projectId: resolvedProjectId || "",
+    trackId: resolvedTrackId || "",
+    targetHandle,
+    targetLabel,
+    link,
+    reason,
+    details,
+    reporter,
+    status: "open",
+    resolutionNote: "",
+    resolvedBy: "",
+    resolvedAt: null,
+    createdAt: new Date().toISOString(),
+  };
+  mdb.reports.unshift(report);
+  if (mdb.reports.length > 500) mdb.reports = mdb.reports.slice(0, 500);
+  writeModeration(mdb);
+
+  notifyModerators({
+    actor: reporter,
+    type: "report",
+    title: `@${reporter} reported ${targetType}: ${targetLabel}`,
+    body: details || reason,
+    link: "#/mod",
+  });
+
+  res.status(201).json({ report });
+});
+
+app.post("/api/mod/claim", requireAuth, (req, res) => {
+  if (!checkAuthRateLimit(req, res)) return;
+  const code = typeof req.body?.code === "string" ? req.body.code.trim() : "";
+  if (!code) return res.status(400).json({ error: "Enter a setup or moderator code." });
+
+  const adminSetupCode = getEffectiveAdminSetupCode();
+  const mdb = readModeration();
+  const adb = readAccounts();
+  const acc = adb.accounts.find((a) => a.id === req.authUser.id);
+  if (!acc) return res.status(404).json({ error: "Account not found." });
+
+  let nextRole = "";
+  if (adminSetupCode && code === adminSetupCode) {
+    nextRole = "admin";
+    if (!process.env.EPHORIA_ADMIN_CODE && fs.existsSync(ADMIN_CODE_PATH)) {
+      try { fs.unlinkSync(ADMIN_CODE_PATH); } catch {}
+    }
+  } else if (mdb.modCode && code === mdb.modCode) {
+    nextRole = acc.role === "admin" ? "admin" : "moderator";
+  } else {
+    return res.status(403).json({ error: "Invalid setup or moderator code." });
+  }
+
+  acc.role = nextRole;
+  writeAccounts(adb);
+  appendAuditLog(mdb, {
+    actor: acc.handle,
+    action: "claim_role",
+    target: `@${acc.handle}`,
+    details: `Claimed ${nextRole} access via code`,
+  });
+  writeModeration(mdb);
+
+  res.json({ ok: true, user: sanitizeAccount(acc) });
+});
+
+app.get("/api/mod/overview", requireMod, (req, res) => {
+  const mdb = readModeration();
+  const db = readDb();
+  const adb = readAccounts();
+  const pdb = readProfiles();
+  const profMap = new Map(pdb.profiles.map((p) => [String(p.handle || "").toLowerCase(), p]));
+  const featuredSet = new Set(mdb.featuredProjectIds || []);
+
+  const projects = (db.projects || [])
+    .slice()
+    .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))
+    .map((pr) => ({
+      id: pr.id,
+      title: censorText(String(pr.title || "")),
+      owner: pr.owner || "",
+      visibility: pr.visibility || "private",
+      description: censorText(String(pr.description || "")).slice(0, 160),
+      cover: pr.cover || null,
+      trackCount: (pr.tracks || []).length,
+      commentCount: (pr.tracks || []).reduce((acc, t) => acc + ((t.comments || []).length), 0),
+      featured: featuredSet.has(pr.id),
+      isPotd: mdb.potdProjectId === pr.id,
+      createdAt: pr.createdAt,
+      updatedAt: pr.updatedAt,
+    }));
+
+  const recentComments = [];
+  for (const pr of db.projects || []) {
+    for (const tr of pr.tracks || []) {
+      for (const cm of tr.comments || []) {
+        recentComments.push({
+          id: cm.id,
+          projectId: pr.id,
+          projectTitle: censorText(String(pr.title || "")),
+          trackId: tr.id,
+          trackTitle: censorText(String(tr.title || "")),
+          author: cm.author || "",
+          body: censorText(String(cm.body || "")),
+          createdAt: cm.createdAt,
+        });
+      }
+    }
+  }
+  recentComments.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+  const accounts = (adb.accounts || [])
+    .map((a) => {
+      const key = String(a.handle || "").toLowerCase();
+      const prof = profMap.get(key);
+      const projCount = (db.projects || []).filter((pr) => String(pr.owner || "").toLowerCase() === key).length;
+      return {
+        handle: a.handle,
+        displayName: censorText(String(prof?.displayName || a.handle)),
+        role: a.role || "member",
+        suspended: Boolean(a.suspended),
+        suspendedReason: a.suspended ? String(a.suspendedReason || "") : "",
+        projectCount: projCount,
+        createdAt: a.createdAt,
+      };
+    })
+    .sort((a, b) => {
+      const rank = { admin: 0, moderator: 1, member: 2 };
+      const ra = rank[a.role] ?? 2;
+      const rb = rank[b.role] ?? 2;
+      return ra - rb || a.handle.localeCompare(b.handle);
+    });
+
+  const removedSet = new Set((mdb.removedDefaultWords || []).map((w) => String(w || "").toLowerCase()));
+  const defaultWords = DEFAULT_CENSOR_WORDS.map((w) => ({
+    word: w,
+    enabled: !removedSet.has(w.toLowerCase()),
+  }));
+
+  res.json({
+    openReportCount: (mdb.reports || []).filter((r) => r.status === "open").length,
+    reports: mdb.reports || [],
+    projects,
+    recentComments: recentComments.slice(0, 80),
+    accounts,
+    featuredIds: mdb.featuredProjectIds || [],
+    potdProjectId: mdb.potdProjectId || null,
+    wordFilter: {
+      activeCount: getActiveCensorWords(mdb).length,
+      customWords: mdb.customBlockedWords || [],
+      defaultWords,
+    },
+    modCode: isAdminRole(req.authUser.role) ? (mdb.modCode || "") : undefined,
+    auditLog: (mdb.auditLog || []).slice(0, 100),
+  });
+});
+
+app.patch("/api/mod/reports/:id", requireMod, (req, res) => {
+  const b = req.body || {};
+  const status = String(b.status || "").trim().toLowerCase();
+  if (!["open", "resolved", "dismissed"].includes(status)) {
+    return res.status(400).json({ error: "Invalid report status." });
+  }
+  const mdb = readModeration();
+  const report = (mdb.reports || []).find((r) => r.id === req.params.id);
+  if (!report) return res.status(404).json({ error: "Report not found." });
+
+  report.status = status;
+  report.resolutionNote = sanitizeText(String(b.note || ""), 240);
+  report.resolvedBy = status === "open" ? "" : req.authUser.handle;
+  report.resolvedAt = status === "open" ? null : new Date().toISOString();
+  appendAuditLog(mdb, {
+    actor: req.authUser.handle,
+    action: `report_${status}`,
+    target: report.targetLabel || report.id,
+    details: report.resolutionNote || `Marked report ${status}`,
+  });
+  writeModeration(mdb);
+  res.json({ report });
+});
+
+app.post("/api/mod/projects/:id/action", requireMod, (req, res) => {
+  const b = req.body || {};
+  const action = String(b.action || "").trim().toLowerCase();
+  const db = readDb();
+  const idx = db.projects.findIndex((p) => p.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: "Project not found." });
+  const proj = db.projects[idx];
+  const mdb = readModeration();
+
+  if (action === "feature") {
+    if (proj.visibility !== "public") {
+      return res.status(400).json({ error: "Only public projects can be featured on feeds." });
+    }
+    if (!mdb.featuredProjectIds.includes(proj.id)) {
+      mdb.featuredProjectIds.unshift(proj.id);
+    }
+    appendAuditLog(mdb, {
+      actor: req.authUser.handle,
+      action: "feature_project",
+      target: `${proj.title} (@${proj.owner})`,
+      details: "Added to Featured feed shelf",
+    });
+    writeModeration(mdb);
+    addNotification({
+      recipient: proj.owner,
+      actor: req.authUser.handle,
+      type: "featured",
+      title: `Your project "${proj.title}" is now Featured`,
+      link: `#/p/${proj.id}`,
+    });
+    return res.json({ ok: true, featured: true, featuredIds: mdb.featuredProjectIds });
+  }
+
+  if (action === "unfeature") {
+    mdb.featuredProjectIds = mdb.featuredProjectIds.filter((fid) => fid !== proj.id);
+    appendAuditLog(mdb, {
+      actor: req.authUser.handle,
+      action: "unfeature_project",
+      target: `${proj.title} (@${proj.owner})`,
+      details: "Removed from Featured feed shelf",
+    });
+    writeModeration(mdb);
+    return res.json({ ok: true, featured: false, featuredIds: mdb.featuredProjectIds });
+  }
+
+  if (action === "set_potd") {
+    if (proj.visibility !== "public") {
+      return res.status(400).json({ error: "Only public projects can be set as Project of the Day." });
+    }
+    mdb.potdProjectId = proj.id;
+    appendAuditLog(mdb, {
+      actor: req.authUser.handle,
+      action: "set_potd",
+      target: `${proj.title} (@${proj.owner})`,
+      details: "Pinned as Project of the Day",
+    });
+    writeModeration(mdb);
+    addNotification({
+      recipient: proj.owner,
+      actor: req.authUser.handle,
+      type: "featured",
+      title: `"${proj.title}" was picked as Project of the Day`,
+      link: `#/p/${proj.id}`,
+    });
+    return res.json({ ok: true, potdProjectId: mdb.potdProjectId });
+  }
+
+  if (action === "clear_potd") {
+    mdb.potdProjectId = null;
+    appendAuditLog(mdb, {
+      actor: req.authUser.handle,
+      action: "clear_potd",
+      target: `${proj.title} (@${proj.owner})`,
+      details: "Reverted Project of the Day to automatic pick",
+    });
+    writeModeration(mdb);
+    return res.json({ ok: true, potdProjectId: null });
+  }
+
+  if (action === "set_visibility") {
+    const vis = String(b.visibility || "").trim().toLowerCase();
+    if (!VALID_VISIBILITY.has(vis)) {
+      return res.status(400).json({ error: "Invalid visibility." });
+    }
+    proj.visibility = vis;
+    proj.updatedAt = new Date().toISOString();
+    writeDb(db);
+    if (vis !== "public") {
+      mdb.featuredProjectIds = mdb.featuredProjectIds.filter((fid) => fid !== proj.id);
+      if (mdb.potdProjectId === proj.id) mdb.potdProjectId = null;
+    }
+    appendAuditLog(mdb, {
+      actor: req.authUser.handle,
+      action: "set_visibility",
+      target: `${proj.title} (@${proj.owner})`,
+      details: `Changed visibility to ${vis}`,
+    });
+    writeModeration(mdb);
+    return res.json({ ok: true, visibility: vis });
+  }
+
+  if (action === "delete") {
+    db.projects.splice(idx, 1);
+    writeDb(db);
+    mdb.featuredProjectIds = mdb.featuredProjectIds.filter((fid) => fid !== proj.id);
+    if (mdb.potdProjectId === proj.id) mdb.potdProjectId = null;
+    appendAuditLog(mdb, {
+      actor: req.authUser.handle,
+      action: "delete_project",
+      target: `${proj.title} (@${proj.owner})`,
+      details: sanitizeText(String(b.reason || "Removed by moderator"), 180),
+    });
+    writeModeration(mdb);
+    addNotification({
+      recipient: proj.owner,
+      actor: req.authUser.handle,
+      type: "moderation",
+      title: `A moderator removed "${proj.title}"`,
+      link: "#/",
+    });
+    return res.json({ ok: true });
+  }
+
+  return res.status(400).json({ error: "Unknown moderation action." });
+});
+
+app.delete("/api/mod/comments", requireMod, (req, res) => {
+  const b = req.body || {};
+  const projectId = String(b.projectId || "");
+  const trackId = String(b.trackId || "");
+  const commentId = String(b.commentId || "");
+  const db = readDb();
+  const proj = db.projects.find((p) => p.id === projectId);
+  if (!proj) return res.status(404).json({ error: "Project not found." });
+  const tr = (proj.tracks || []).find((t) => t.id === trackId);
+  if (!tr) return res.status(404).json({ error: "Track not found." });
+  const target = (tr.comments || []).find((c) => c.id === commentId);
+  if (!target) return res.status(404).json({ error: "Note not found." });
+
+  tr.comments = tr.comments.filter((c) => c.id !== target.id && c.parentId !== target.id);
+  writeDb(db);
+
+  const mdb = readModeration();
+  appendAuditLog(mdb, {
+    actor: req.authUser.handle,
+    action: "delete_comment",
+    target: `@${target.author} on ${proj.title}`,
+    details: String(target.body || "").slice(0, 120),
+  });
+  writeModeration(mdb);
+  res.json({ ok: true });
+});
+
+app.post("/api/mod/users/:handle/suspend", requireMod, (req, res) => {
+  const targetHandle = sanitizeHandle(req.params.handle, "");
+  const targetKey = targetHandle.toLowerCase();
+  if (!targetKey) return res.status(400).json({ error: "Invalid handle." });
+  if (targetKey === req.authUser.handle.toLowerCase()) {
+    return res.status(400).json({ error: "You cannot suspend your own account." });
+  }
+
+  const adb = readAccounts();
+  const acc = adb.accounts.find((a) => a.handle.toLowerCase() === targetKey);
+  if (!acc) return res.status(404).json({ error: "Account not found." });
+  if (acc.role === "admin" && !isAdminRole(req.authUser.role)) {
+    return res.status(403).json({ error: "Only an admin can suspend another admin." });
+  }
+  if (acc.role === "admin") {
+    return res.status(400).json({ error: "Demote this admin before suspending." });
+  }
+
+  const suspend = req.body?.suspended !== false;
+  const reason = sanitizeText(String(req.body?.reason || ""), 200);
+  acc.suspended = suspend;
+  acc.suspendedReason = suspend ? reason : "";
+  acc.suspendedAt = suspend ? new Date().toISOString() : null;
+  acc.suspendedBy = suspend ? req.authUser.handle : "";
+  writeAccounts(adb);
+
+  if (suspend) {
+    revokeAllUserSessions(acc.id);
+  }
+
+  const mdb = readModeration();
+  appendAuditLog(mdb, {
+    actor: req.authUser.handle,
+    action: suspend ? "suspend_user" : "unsuspend_user",
+    target: `@${acc.handle}`,
+    details: suspend ? (reason || "Account suspended") : "Suspension lifted",
+  });
+  writeModeration(mdb);
+
+  res.json({ ok: true, suspended: acc.suspended, suspendedReason: acc.suspendedReason });
+});
+
+app.post("/api/mod/users/:handle/role", requireAdmin, (req, res) => {
+  const targetHandle = sanitizeHandle(req.params.handle, "");
+  const targetKey = targetHandle.toLowerCase();
+  const role = String(req.body?.role || "").trim().toLowerCase();
+  if (!["member", "moderator", "admin"].includes(role)) {
+    return res.status(400).json({ error: "Invalid role." });
+  }
+
+  const adb = readAccounts();
+  const acc = adb.accounts.find((a) => a.handle.toLowerCase() === targetKey);
+  if (!acc) return res.status(404).json({ error: "Account not found." });
+  if (acc.role === "admin" && role !== "admin") {
+    const adminCount = adb.accounts.filter((a) => a.role === "admin").length;
+    if (adminCount <= 1) {
+      return res.status(400).json({ error: "At least one admin account must remain." });
+    }
+  }
+
+  const prevRole = acc.role || "member";
+  acc.role = role;
+  writeAccounts(adb);
+
+  const mdb = readModeration();
+  appendAuditLog(mdb, {
+    actor: req.authUser.handle,
+    action: "change_role",
+    target: `@${acc.handle}`,
+    details: `${prevRole} -> ${role}`,
+  });
+  writeModeration(mdb);
+
+  if (role !== "member" && acc.handle.toLowerCase() !== req.authUser.handle.toLowerCase()) {
+    addNotification({
+      recipient: acc.handle,
+      actor: req.authUser.handle,
+      type: "moderation",
+      title: `@${req.authUser.handle} granted you ${role} access`,
+      link: "#/mod",
+    });
+  }
+
+  res.json({ ok: true, handle: acc.handle, role: acc.role });
+});
+
+app.post("/api/mod/words", requireMod, (req, res) => {
+  const b = req.body || {};
+  const action = String(b.action || "").trim().toLowerCase();
+  const word = String(b.word || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (word.length < 2 || word.length > 40) {
+    return res.status(400).json({ error: "Word must be 2–40 characters." });
+  }
+
+  const mdb = readModeration();
+  const isDefault = DEFAULT_CENSOR_WORDS.includes(word);
+
+  if (action === "add") {
+    if (isDefault) {
+      mdb.removedDefaultWords = (mdb.removedDefaultWords || []).filter((w) => w.toLowerCase() !== word);
+    } else if (!mdb.customBlockedWords.some((w) => w.toLowerCase() === word)) {
+      mdb.customBlockedWords.push(word);
+    }
+  } else if (action === "remove") {
+    mdb.customBlockedWords = (mdb.customBlockedWords || []).filter((w) => w.toLowerCase() !== word);
+    if (isDefault && !mdb.removedDefaultWords.some((w) => w.toLowerCase() === word)) {
+      mdb.removedDefaultWords.push(word);
+    }
+  } else if (action === "restore_default") {
+    mdb.removedDefaultWords = (mdb.removedDefaultWords || []).filter((w) => w.toLowerCase() !== word);
+  } else {
+    return res.status(400).json({ error: "Invalid word action." });
+  }
+
+  appendAuditLog(mdb, {
+    actor: req.authUser.handle,
+    action: `word_${action}`,
+    target: word,
+    details: `${action} "${word}" in word filter`,
+  });
+  writeModeration(mdb);
+
+  const removedSet = new Set((mdb.removedDefaultWords || []).map((w) => w.toLowerCase()));
+  res.json({
+    ok: true,
+    wordFilter: {
+      activeCount: getActiveCensorWords(mdb).length,
+      customWords: mdb.customBlockedWords,
+      defaultWords: DEFAULT_CENSOR_WORDS.map((w) => ({ word: w, enabled: !removedSet.has(w) })),
+    },
+  });
+});
+
+app.post("/api/mod/code", requireAdmin, (req, res) => {
+  const modCode = typeof req.body?.modCode === "string" ? req.body.modCode.trim().slice(0, 64) : "";
+  const mdb = readModeration();
+  mdb.modCode = modCode;
+  appendAuditLog(mdb, {
+    actor: req.authUser.handle,
+    action: "update_mod_code",
+    target: "Moderator invite code",
+    details: modCode ? "Updated moderator invite code" : "Cleared moderator invite code",
+  });
+  writeModeration(mdb);
+  res.json({ ok: true, modCode });
 });
 
 app.get("/api/health", (req, res) => res.json({ status: "ok", app: "ephoria-projects" }));

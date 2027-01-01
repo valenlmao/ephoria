@@ -17,6 +17,8 @@
     feedLayout: load("ephoria_feed_layout", "cards") === "list" ? "list" : "cards",
     followModalMode: "followers",
     projects: [],
+    featuredIds: [],
+    potdProjectId: null,
     dailyProject: null,
     counts: { all: 0, following: 0, mine: 0, public: 0 },
     activeProject: null,
@@ -55,23 +57,41 @@
     // Notifications & DM chat
     notifications: [],
     unreadNotifs: 0,
+    modOpenReports: 0,
     dmThreads: [],
     dmUnread: 0,
     activeDmHandle: null,
     dmMessages: [],
     dmTimer: null,
     pollTimer: null,
+    // Moderation console & reporting
+    modTab: "reports",
+    modReportFilter: "open",
+    modSearch: "",
+    modData: null,
+    reportDraft: null,
   };
 
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+  function isModUser() {
+    const r = state.account?.role;
+    return r === "moderator" || r === "admin";
+  }
+
+  function isAdminUser() {
+    return state.account?.role === "admin";
+  }
 
   const el = {
     audio: $("#global-audio"),
     preloadAudio: $("#preload-audio"),
     navMembersLink: $("#nav-members-link"),
     navDmLink: $("#nav-dm-link"),
+    navModLink: $("#nav-mod-link"),
     dmBadge: $("#dm-badge"),
+    modBadge: $("#mod-badge"),
     notifBtn: $("#notif-btn"),
     notifDot: $("#notif-dot"),
     themeToggle: $("#theme-toggle"),
@@ -92,6 +112,10 @@
     viewMembers: $("#view-members"),
     viewProfile: $("#view-profile"),
     viewDm: $("#view-dm"),
+    viewMod: $("#view-mod"),
+    modRolePill: $("#mod-role-pill"),
+    modTabs: $("#mod-tabs"),
+    modContent: $("#mod-content"),
     galleryTabs: $("#gallery-tabs"),
     feedSort: $("#feed-sort"),
     feedLayoutTabs: $("#feed-layout-tabs"),
@@ -179,6 +203,7 @@
     profViewBtn: $("#prof-view-btn"),
     profEditBtn: $("#prof-edit-btn"),
     profSettingsBtn: $("#prof-settings-btn"),
+    profModBtn: $("#prof-mod-btn"),
     profLogoutBtn: $("#prof-logout-btn"),
     // Auth modal
     authModal: $("#auth-modal"),
@@ -218,6 +243,12 @@
     acctLogoutAllBtn: $("#acct-logout-all-btn"),
     acctSessionsList: $("#acct-sessions-list"),
     acctSessionsError: $("#acct-sessions-error"),
+    acctRoleMeta: $("#acct-role-meta"),
+    acctClaimForm: $("#acct-claim-form"),
+    acctClaimCode: $("#acct-claim-code"),
+    acctModLinkRow: $("#acct-mod-link-row"),
+    acctModOpenBtn: $("#acct-mod-open-btn"),
+    acctClaimError: $("#acct-claim-error"),
     acctDelToggle: $("#acct-del-toggle"),
     acctDelForm: $("#acct-del-form"),
     acctDelPw: $("#acct-del-pw"),
@@ -256,6 +287,15 @@
     notifClose: $("#notif-close"),
     notifMarkAll: $("#notif-mark-all"),
     notifList: $("#notif-list"),
+    reportModal: $("#report-modal"),
+    reportClose: $("#report-close"),
+    reportCancel: $("#report-cancel"),
+    reportTitle: $("#report-title"),
+    reportTargetLabel: $("#report-target-label"),
+    reportForm: $("#report-form"),
+    reportReason: $("#report-reason"),
+    reportDetails: $("#report-details"),
+    reportError: $("#report-error"),
     miniPlayer: $("#mini-player"),
     miniProgressWrap: $("#mini-progress-wrap"),
     miniProgressBar: $("#mini-progress-bar"),
@@ -382,9 +422,12 @@
 
   function syncAuthUI() {
     const signedIn = Boolean(state.account);
+    const mod = isModUser();
     el.signinBtn.hidden = signedIn;
     el.profileBtn.hidden = !signedIn;
     if (el.navDmLink) el.navDmLink.hidden = !signedIn;
+    if (el.navModLink) el.navModLink.hidden = !mod;
+    if (el.profModBtn) el.profModBtn.hidden = !mod;
     if (el.notifBtn) el.notifBtn.hidden = !signedIn;
     const followTab = $('[data-view="following"]', el.galleryTabs);
     const mineTab = $('[data-view="mine"]', el.galleryTabs);
@@ -398,18 +441,23 @@
       el.menuHandle.textContent = `@${state.account.handle}`;
       el.menuEmail.textContent = state.account.email || "";
       el.menuAvatar.innerHTML = avatarInner(state.currentProfile, state.account.handle);
+      if (el.modRolePill) el.modRolePill.textContent = isAdminUser() ? "Admin" : "Moderator";
     } else {
       state.unreadNotifs = 0;
       state.dmUnread = 0;
+      state.modOpenReports = 0;
+      state.modData = null;
       if (el.notifDot) el.notifDot.hidden = true;
       if (el.dmBadge) el.dmBadge.hidden = true;
+      if (el.modBadge) el.modBadge.hidden = true;
     }
   }
 
-  function setAuthSession(account, profile = null) {
+  function setAuthSession(account, profile = null, modOpenReports = undefined) {
     state.account = account || null;
     state.user = account?.handle || "";
     state.currentProfile = profile || null;
+    if (typeof modOpenReports === "number") state.modOpenReports = modOpenReports;
     syncAuthUI();
     if (state.account) refreshBadges();
   }
@@ -417,9 +465,9 @@
   async function loadSession() {
     try {
       const data = await api("/api/auth/me");
-      setAuthSession(data.user, data.profile);
+      setAuthSession(data.user, data.profile, data.modOpenReports);
     } catch {
-      setAuthSession(null, null);
+      setAuthSession(null, null, 0);
     }
   }
 
@@ -473,8 +521,10 @@
     el.viewMembers.hidden = name !== "members";
     el.viewProfile.hidden = name !== "profile";
     if (el.viewDm) el.viewDm.hidden = name !== "dm";
+    if (el.viewMod) el.viewMod.hidden = name !== "mod";
     el.navMembersLink?.classList.toggle("active", name === "members" || name === "profile");
     el.navDmLink?.classList.toggle("active", name === "dm");
+    el.navModLink?.classList.toggle("active", name === "mod");
     if (name !== "dm" && state.dmTimer) {
       clearInterval(state.dmTimer);
       state.dmTimer = null;
@@ -520,6 +570,11 @@
       let peer = dmMatch[1] || "";
       try { peer = decodeURIComponent(peer); } catch {}
       openDmView(peer || null);
+    } else if (h === "#/mod" || h.startsWith("#/mod?")) {
+      setActiveView("mod");
+      state.activeProject = null;
+      state.activeTrackId = null;
+      openModView();
     } else if (h === "#/members" || h.startsWith("#/members?")) {
       setActiveView("members");
       state.activeProject = null;
@@ -651,6 +706,10 @@
   function pickProjectOfTheDay(list = []) {
     const pub = (list || []).filter((p) => p.visibility === "public");
     if (!pub.length) return null;
+    if (state.potdProjectId) {
+      const pinned = pub.find((p) => p.id === state.potdProjectId);
+      if (pinned) return pinned;
+    }
     const playableCover = pub.filter((p) => p.cover && Array.isArray(p.tracks) && p.tracks.some((t) => activeVersion(t)?.url));
     const playable = pub.filter((p) => Array.isArray(p.tracks) && p.tracks.some((t) => activeVersion(t)?.url));
     const pool = (playableCover.length ? playableCover : (playable.length ? playable : pub))
@@ -745,6 +804,13 @@
     }
 
     const shelves = [];
+    if (Array.isArray(state.featuredIds) && state.featuredIds.length) {
+      const byId = new Map(state.projects.filter((p) => p.visibility === "public").map((p) => [p.id, p]));
+      const featuredItems = state.featuredIds.map((id) => byId.get(id)).filter(Boolean);
+      if (featuredItems.length) {
+        shelves.push({ title: "Featured", items: featuredItems });
+      }
+    }
     const playable = state.projects.filter((p) => Array.isArray(p.tracks) && p.tracks.some((t) => activeVersion(t)?.url));
     const freshPool = (playable.length >= 2 ? playable : state.projects).slice(0, 12);
     if (freshPool.length >= 2) {
@@ -843,6 +909,11 @@
       ]);
       state.projects = projData.projects || [];
       state.counts = projData.counts || state.counts;
+      const modInfo = projData.moderation || pubData?.moderation;
+      if (modInfo) {
+        state.featuredIds = modInfo.featuredIds || [];
+        state.potdProjectId = modInfo.potdProjectId || null;
+      }
       if (state.view === "all" || state.view === "public") {
         state.dailyProject = pickProjectOfTheDay(state.projects);
       } else if (pubData?.projects) {
@@ -1207,15 +1278,18 @@
                    repliesMap.get(c.parentId).push(c);
                  }
                  return topLevel.map((c) => {
-                   const canDel = c.author.toLowerCase() === state.user.toLowerCase() || isOwner;
+                   const isSelfCm = c.author.toLowerCase() === state.user.toLowerCase();
+                   const canDel = isSelfCm || isOwner || isModUser();
                    const replies = repliesMap.get(c.id) || [];
                    const repliesHtml = replies.length
                      ? `<div class="comment-replies">${replies.map((r) => {
-                         const canDelReply = r.author.toLowerCase() === state.user.toLowerCase() || isOwner;
+                         const isSelfReply = r.author.toLowerCase() === state.user.toLowerCase();
+                         const canDelReply = isSelfReply || isOwner || isModUser();
                          return `<div class="comment-reply" data-cid="${esc(r.id || "")}">
                            <div class="comment-meta">
                              <span class="reply-arrow" aria-hidden="true">↳</span>
                              <a href="#/u/${encodeURIComponent(r.author)}" class="comment-author profile-link">${esc(r.author)}</a>
+                             ${state.account && !isSelfReply ? `<button type="button" class="text-btn" data-action="report-comment" data-cid="${esc(r.id)}" data-author="${esc(r.author)}">Report</button>` : ""}
                              ${canDelReply ? `<button type="button" class="text-btn" data-action="del-comment" data-cid="${esc(r.id)}">Delete</button>` : ""}
                            </div>
                            <p class="comment-text">${renderMentions(r.body)}</p>
@@ -1227,6 +1301,7 @@
                        <a href="#/u/${encodeURIComponent(c.author)}" class="comment-author profile-link">${esc(c.author)}</a>
                        ${c.timestamp !== null && c.timestamp !== undefined ? `<button type="button" class="ts-btn" data-action="jump" data-sec="${c.timestamp}">@${fmtTime(c.timestamp)}</button>` : ""}
                        <button type="button" class="text-btn" data-action="reply-comment" data-cid="${esc(c.id)}" data-author="${esc(c.author)}">Reply</button>
+                       ${state.account && !isSelfCm ? `<button type="button" class="text-btn" data-action="report-comment" data-cid="${esc(c.id)}" data-author="${esc(c.author)}">Report</button>` : ""}
                        ${canDel ? `<button type="button" class="text-btn" data-action="del-comment" data-cid="${esc(c.id)}">Delete</button>` : ""}
                      </div>
                      <p class="comment-text">${renderMentions(c.body)}</p>
@@ -1253,6 +1328,17 @@
         }).join("")}</div>`
       : "";
 
+    const modBarHtml = isModUser()
+      ? `<div class="mod-inline-bar">
+          <span class="mod-tag">Mod</span>
+          ${p.visibility === "public"
+            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="${p.featured ? "mod-unfeature" : "mod-feature"}">${p.featured ? "Remove featured" : "Feature in feed"}</button>
+               <button type="button" class="btn btn-secondary btn-sm" data-action="${p.isPotd ? "mod-clear-potd" : "mod-potd"}">${p.isPotd ? "Unpin POTD" : "Set Project of the Day"}</button>`
+            : `<span class="mono-small">Public projects can be featured on feeds</span>`}
+          ${!isOwner ? `<button type="button" class="btn btn-secondary btn-sm" data-action="mod-del-proj">Remove project</button>` : ""}
+        </div>`
+      : "";
+
     el.projectContent.innerHTML = `
       <section class="proj-hero">
         <div class="proj-cover-wrap">
@@ -1261,6 +1347,8 @@
         <div class="proj-hero-info">
           <div class="proj-eyebrow-row">
             <span class="vis-pill${p.visibility === "public" ? " public" : ""}">${esc(p.visibility)}</span>
+            ${p.featured ? `<span class="mod-tag is-solid">Featured</span>` : ""}
+            ${p.isPotd ? `<span class="mod-tag">Project of the Day</span>` : ""}
             <a href="#/u/${encodeURIComponent(p.owner || p.artist)}" class="profile-link">${esc(p.artist)}</a>
             <span>·</span>
             <span>${p.trackCount} ${p.trackCount === 1 ? "track" : "tracks"}</span>
@@ -1281,7 +1369,9 @@
             ${isOwner ? `<button type="button" class="btn btn-primary" data-action="add-track">+ .mp3 track</button>` : ""}
             ${isOwner ? `<button type="button" class="btn btn-secondary" data-action="edit-proj">Edit</button>` : ""}
             ${isOwner ? `<button type="button" class="btn btn-secondary" data-action="del-proj">Delete</button>` : ""}
+            ${!isOwner && state.account ? `<button type="button" class="btn btn-secondary" data-action="report-proj">Report</button>` : ""}
           </div>
+          ${modBarHtml}
         </div>
       </section>
 
@@ -1839,6 +1929,46 @@
         const res = await api(`/api/projects/${p.id}/tracks/${tr.id}/comments/${act.dataset.cid}?user=${encodeURIComponent(state.user)}`, { method: "DELETE" });
         state.activeProject = res.project;
         renderProject();
+      } else if (a === "report-comment") {
+        const tr = activeTrack();
+        openReportModal({
+          targetType: "comment",
+          targetId: act.dataset.cid,
+          projectId: p.id,
+          trackId: tr?.id || "",
+          targetLabel: `Note by @${act.dataset.author || "user"} on "${p.title}"`,
+        });
+      } else if (a === "report-proj") {
+        openReportModal({
+          targetType: "project",
+          targetId: p.id,
+          projectId: p.id,
+          targetLabel: `Project "${p.title}" by @${p.owner || p.artist}`,
+        });
+      } else if (a === "mod-feature" || a === "mod-unfeature" || a === "mod-potd" || a === "mod-clear-potd" || a === "mod-del-proj") {
+        const actionMap = {
+          "mod-feature": "feature",
+          "mod-unfeature": "unfeature",
+          "mod-potd": "set_potd",
+          "mod-clear-potd": "clear_potd",
+          "mod-del-proj": "delete",
+        };
+        const apiAction = actionMap[a];
+        if (apiAction === "delete" && !window.confirm(`Remove "${p.title}" as a moderator?`)) return;
+        try {
+          await api(`/api/mod/projects/${p.id}/action`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: apiAction }),
+          });
+          if (apiAction === "delete") {
+            toast("Project removed");
+            navigate("#/");
+          } else {
+            await loadProject(p.id, state.activeShareKey);
+            toast(apiAction === "feature" ? "Featured on feeds" : apiAction === "unfeature" ? "Removed from featured" : apiAction === "set_potd" ? "Pinned as Project of the Day" : "POTD unpinned");
+          }
+        } catch (err) { toast(err.message); }
       }
       return;
     }
@@ -2418,13 +2548,31 @@
       ? `<section class="project-grid">${projects.map(projectCardHtml).join("")}</section>`
       : `<div class="empty-state"><p class="empty-title">${isSelf ? "No projects yet" : "No public projects yet"}</p><p class="empty-desc">${isSelf ? "Create a project to start sharing .mp3 tracks." : `@${esc(p.handle)} hasn't published a public project yet.`}</p>${isSelf ? `<button type="button" class="btn btn-primary" data-prof-action="new-project">New project</button>` : ""}</div>`;
 
+    const rolePillHtml = p.role === "admin"
+      ? `<span class="mod-tag is-solid">Admin</span>`
+      : p.role === "moderator"
+        ? `<span class="mod-tag is-solid">Moderator</span>`
+        : "";
+    const suspendedBannerHtml = p.suspended
+      ? `<div class="prof-suspended-banner">Account suspended${p.suspendedReason ? `: ${esc(p.suspendedReason)}` : ""}. Hidden from public feeds and directory.</div>`
+      : "";
+    const canModSuspend = isModUser() && !isSelf && (isAdminUser() || !p.role || p.role === "member");
+    const modSuspendBtnHtml = canModSuspend
+      ? `<button type="button" class="btn ${p.suspended ? "btn-secondary" : "btn-danger"} btn-sm" data-mod-suspend-handle="${esc(p.handle)}" data-suspend="${p.suspended ? "0" : "1"}">${p.suspended ? "Unsuspend" : "Suspend"}</button>`
+      : "";
+    const reportBtnHtml = !isSelf
+      ? `<button type="button" class="btn btn-secondary btn-sm" data-prof-action="report">Report</button>`
+      : "";
+
     el.profileContent.innerHTML = `
+      ${suspendedBannerHtml}
       <section class="prof-hero">
         <div class="avatar-lg avatar-xl">${avatarInner(p, p.handle)}</div>
         <div class="prof-hero-main">
           <div class="prof-title-row">
             <h1 class="prof-display">${esc(p.displayName || p.handle)}</h1>
             <span class="prof-handle">@${esc(p.handle)}</span>
+            ${rolePillHtml}
           </div>
           ${badgesHtml}
           ${p.bio ? `<p class="prof-bio">${esc(p.bio)}</p>` : ""}
@@ -2441,6 +2589,8 @@
             ? `<button type="button" class="btn btn-primary btn-sm" data-prof-action="edit">Edit profile</button><button type="button" class="btn btn-secondary btn-sm" data-prof-action="settings">Account</button>`
             : `<button type="button" class="btn ${p.isFollowing ? "btn-secondary" : "btn-primary"} btn-sm" data-follow-handle="${esc(p.handle)}">${p.isFollowing ? "Following" : "Follow"}</button><a href="#/dm/${encodeURIComponent(p.handle)}" class="btn btn-secondary btn-sm">Message</a>`}
           <button type="button" class="btn btn-secondary btn-sm" data-prof-action="share">Copy link</button>
+          ${reportBtnHtml}
+          ${modSuspendBtnHtml}
         </div>
       </section>
 
@@ -2589,6 +2739,12 @@
     el.acctDelError.hidden = true;
     el.acctDelForm.hidden = true;
     el.acctDelToggle.hidden = false;
+    const role = String(acc.role || "member").toLowerCase();
+    const roleLabel = role === "admin" ? "Admin" : role === "moderator" ? "Moderator" : "Member";
+    if (el.acctRoleMeta) el.acctRoleMeta.textContent = `Role: ${roleLabel}`;
+    if (el.acctModLinkRow) el.acctModLinkRow.hidden = !(role === "admin" || role === "moderator");
+    if (el.acctClaimCode) el.acctClaimCode.value = "";
+    if (el.acctClaimError) el.acctClaimError.hidden = true;
     el.acctModal.hidden = false;
     if (focusHandle) el.acctHandle?.focus();
     loadActiveSessions();
@@ -2647,12 +2803,41 @@
       renderProfile();
       return;
     }
+    const susp = e.target.closest("[data-mod-suspend-handle]");
+    if (susp) {
+      const target = susp.dataset.modSuspendHandle;
+      const suspended = susp.dataset.suspend === "1";
+      let reason = "";
+      if (suspended) {
+        const input = window.prompt(`Reason for suspending @${target} (optional):`, "");
+        if (input === null) return;
+        reason = input.trim();
+      }
+      try {
+        await api(`/api/mod/users/${encodeURIComponent(target)}/suspend`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ suspended, reason }),
+        });
+        toast(suspended ? `Suspended @${target}` : `Unsuspended @${target}`);
+        if (state.activeProfileHandle) loadProfile(state.activeProfileHandle);
+      } catch (err) { toast(err.message); }
+      return;
+    }
     const act = e.target.closest("[data-prof-action]");
     if (act) {
       if (act.dataset.profAction === "edit") openEditProfileModal();
       else if (act.dataset.profAction === "settings") openAccountSettingsModal();
       else if (act.dataset.profAction === "new-project") openProjectModal();
-      else if (act.dataset.profAction === "share") {
+      else if (act.dataset.profAction === "report") {
+        const targetHandle = state.activeProfileData?.profile?.handle || state.activeProfileHandle || "";
+        if (!targetHandle) return;
+        openReportModal({
+          targetType: "profile",
+          targetId: targetHandle,
+          targetLabel: `@${targetHandle}`,
+        });
+      } else if (act.dataset.profAction === "share") {
         const url = `${window.location.origin}/u/${encodeURIComponent(state.activeProfileHandle || state.user)}`;
         if (await copyText(url)) toast("Profile link copied");
         else window.prompt("Copy this link:", url);
@@ -2817,6 +3002,10 @@
     el.profileModal.hidden = true;
     openAccountSettingsModal();
   });
+  el.profModBtn?.addEventListener("click", () => {
+    el.profileModal.hidden = true;
+    navigate("#/mod");
+  });
   el.profLogoutBtn.addEventListener("click", async () => {
     try { await api("/api/auth/logout", { method: "POST" }); } catch {}
     setAuthSession(null, null);
@@ -2888,6 +3077,34 @@
 
   // Account settings modal events
   el.acctClose.addEventListener("click", () => { el.acctModal.hidden = true; });
+  el.acctModOpenBtn?.addEventListener("click", () => {
+    el.acctModal.hidden = true;
+    navigate("#/mod");
+  });
+  el.acctClaimForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (el.acctClaimError) el.acctClaimError.hidden = true;
+    const code = (el.acctClaimCode?.value || "").trim();
+    if (!code) return;
+    try {
+      const data = await api("/api/mod/claim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      setAuthSession(data.user, state.currentProfile);
+      openAccountSettingsModal();
+      refreshBadges();
+      toast(`Role updated: ${data.user.role === "admin" ? "Admin" : "Moderator"}`);
+    } catch (err) {
+      if (el.acctClaimError) {
+        el.acctClaimError.hidden = false;
+        el.acctClaimError.textContent = err.message;
+      } else {
+        toast(err.message);
+      }
+    }
+  });
   el.epChangeHandleBtn?.addEventListener("click", () => {
     el.editProfileModal.hidden = true;
     openAccountSettingsModal(true);
@@ -3183,6 +3400,10 @@
       el.dmBadge.textContent = String(state.dmUnread || 0);
       el.dmBadge.hidden = !state.account || !state.dmUnread;
     }
+    if (el.modBadge) {
+      el.modBadge.textContent = String(state.modOpenReports || 0);
+      el.modBadge.hidden = !state.account || !isModUser() || !state.modOpenReports;
+    }
   }
 
   async function refreshBadges() {
@@ -3195,6 +3416,7 @@
       if (nd) {
         state.notifications = nd.notifications || [];
         state.unreadNotifs = nd.unreadCount || 0;
+        state.modOpenReports = Number(nd.modOpenReports) || 0;
       }
       if (dd) {
         state.dmThreads = dd.threads || [];
@@ -3386,6 +3608,568 @@
     }
   });
 
+  // Reporting Modal & Moderation Console (#/mod)
+  function fmtModTime(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  }
+
+  function openReportModal(target) {
+    if (!requireSignedIn("Sign in to submit a report.")) return;
+    state.reportDraft = target;
+    if (el.reportTitle) {
+      const kind = target.targetType === "comment" ? "note" : target.targetType === "profile" ? "account" : "project";
+      el.reportTitle.textContent = `Report ${kind}`;
+    }
+    if (el.reportTargetLabel) el.reportTargetLabel.textContent = target.targetLabel || "";
+    if (el.reportReason) el.reportReason.value = "spam";
+    if (el.reportDetails) el.reportDetails.value = "";
+    if (el.reportError) {
+      el.reportError.hidden = true;
+      el.reportError.textContent = "";
+    }
+    if (el.reportModal) el.reportModal.hidden = false;
+  }
+
+  el.reportClose?.addEventListener("click", () => { if (el.reportModal) el.reportModal.hidden = true; });
+  el.reportCancel?.addEventListener("click", () => { if (el.reportModal) el.reportModal.hidden = true; });
+  el.reportModal?.addEventListener("click", (e) => {
+    if (e.target === el.reportModal) el.reportModal.hidden = true;
+  });
+  el.reportForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.reportDraft) return;
+    if (el.reportError) el.reportError.hidden = true;
+    const submitBtn = $("#report-submit");
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      await api("/api/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetType: state.reportDraft.targetType,
+          targetId: state.reportDraft.targetId,
+          projectId: state.reportDraft.projectId || "",
+          trackId: state.reportDraft.trackId || "",
+          reason: el.reportReason?.value || "other",
+          details: el.reportDetails?.value?.trim() || "",
+        }),
+      });
+      if (el.reportModal) el.reportModal.hidden = true;
+      state.reportDraft = null;
+      toast("Report submitted to moderators");
+    } catch (err) {
+      if (el.reportError) {
+        el.reportError.hidden = false;
+        el.reportError.textContent = err.message;
+      } else {
+        toast(err.message);
+      }
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  async function openModView() {
+    setActiveView("mod");
+    if (!state.account || !isModUser()) {
+      el.modContent.innerHTML = `<div class="empty-state"><p class="empty-title">Moderation access required</p><p class="empty-desc">Sign in with a moderator or admin account (or enter a code in Account settings) to open this console.</p><a href="#/" class="btn btn-secondary">Back to feed</a></div>`;
+      return;
+    }
+    if (el.modRolePill) el.modRolePill.textContent = isAdminUser() ? "Admin" : "Moderator";
+    $$("[data-mod-tab]", el.modTabs).forEach((b) => {
+      b.classList.toggle("active", b.dataset.modTab === state.modTab);
+    });
+    await loadModOverview();
+  }
+
+  async function loadModOverview() {
+    if (!el.modContent) return;
+    if (!state.modData) {
+      el.modContent.innerHTML = `<p class="mono-small">Loading moderation queue…</p>`;
+    }
+    try {
+      const data = await api("/api/mod/overview");
+      state.modData = data;
+      state.modOpenReports = Number(data.openReportCount) || 0;
+      syncBadgesUI();
+      renderModView();
+    } catch (err) {
+      el.modContent.innerHTML = `<div class="empty-state"><p class="empty-title">Could not load moderation queue</p><p class="empty-desc">${esc(err.message)}</p></div>`;
+    }
+  }
+
+  function renderModView() {
+    const d = state.modData;
+    if (!d || !el.modContent) return;
+    if (el.modRolePill) el.modRolePill.textContent = isAdminUser() ? "Admin" : "Moderator";
+    $$("[data-mod-tab]", el.modTabs).forEach((b) => {
+      const tab = b.dataset.modTab;
+      b.classList.toggle("active", tab === state.modTab);
+      if (tab === "reports") {
+        b.textContent = d.openReportCount ? `Reports (${d.openReportCount})` : "Reports";
+      }
+    });
+
+    const q = (state.modSearch || "").trim().toLowerCase();
+    const tab = state.modTab;
+
+    if (tab === "reports") {
+      const all = d.reports || [];
+      const openCount = all.filter((r) => r.status === "open").length;
+      const resolvedCount = all.filter((r) => r.status === "resolved").length;
+      const dismissedCount = all.filter((r) => r.status === "dismissed").length;
+      const filtered = all.filter((r) => {
+        if (state.modReportFilter !== "all" && r.status !== state.modReportFilter) return false;
+        if (!q) return true;
+        return [r.targetLabel, r.targetHandle, r.reason, r.details, r.reporter, r.targetType]
+          .some((v) => String(v || "").toLowerCase().includes(q));
+      });
+      const rows = filtered.length
+        ? filtered.map((r) => `
+          <article class="mod-row">
+            <div class="mod-row-main">
+              <div class="mod-row-head">
+                <span class="mod-tag${r.status === "open" ? " is-solid" : ""}">${esc(r.status)}</span>
+                <span class="mod-tag">${esc(r.targetType)}</span>
+                <span class="mod-tag">${esc(r.reason.replace(/_/g, " "))}</span>
+                <h3 class="mod-row-title">${esc(r.targetLabel || r.targetId)}</h3>
+              </div>
+              ${r.details ? `<p class="mod-row-sub">${esc(r.details)}</p>` : ""}
+              <div class="mod-row-meta">
+                <span>Reported by @${esc(r.reporter)}</span>
+                <span>${esc(fmtModTime(r.createdAt))}</span>
+                ${r.resolvedBy ? `<span>${esc(r.status)} by @${esc(r.resolvedBy)}</span>` : ""}
+              </div>
+            </div>
+            <div class="mod-row-actions">
+              ${r.link ? `<a href="${esc(r.link)}" class="btn btn-secondary btn-sm">Open</a>` : ""}
+              ${r.status === "open"
+                ? `<button type="button" class="btn btn-primary btn-sm" data-mod-report="${esc(r.id)}" data-status="resolved">Resolve</button>
+                   <button type="button" class="btn btn-secondary btn-sm" data-mod-report="${esc(r.id)}" data-status="dismissed">Dismiss</button>`
+                : `<button type="button" class="btn btn-secondary btn-sm" data-mod-report="${esc(r.id)}" data-status="open">Reopen</button>`}
+              ${r.targetType === "project" && r.projectId
+                ? `<button type="button" class="btn btn-danger btn-sm" data-mod-proj="${esc(r.projectId)}" data-action="delete" data-report-id="${esc(r.id)}">Remove project</button>`
+                : ""}
+              ${r.targetType === "comment" && r.projectId && r.trackId
+                ? `<button type="button" class="btn btn-danger btn-sm" data-mod-del-comment="${esc(r.targetId)}" data-pid="${esc(r.projectId)}" data-tid="${esc(r.trackId)}" data-report-id="${esc(r.id)}">Remove note</button>`
+                : ""}
+              ${r.targetHandle
+                ? `<button type="button" class="btn btn-secondary btn-sm" data-mod-suspend="${esc(r.targetHandle)}" data-suspend="1" data-report-id="${esc(r.id)}">Suspend @${esc(r.targetHandle)}</button>`
+                : ""}
+            </div>
+          </article>
+        `).join("")
+        : `<div class="empty-state"><p class="empty-title">No matching reports</p><p class="empty-desc">Nothing in this queue right now.</p></div>`;
+
+      el.modContent.innerHTML = `
+        <div class="mod-toolbar">
+          <div class="feed-chips">
+            <button type="button" class="feed-chip${state.modReportFilter === "open" ? " active" : ""}" data-mod-rfilter="open">Open (${openCount})</button>
+            <button type="button" class="feed-chip${state.modReportFilter === "resolved" ? " active" : ""}" data-mod-rfilter="resolved">Resolved (${resolvedCount})</button>
+            <button type="button" class="feed-chip${state.modReportFilter === "dismissed" ? " active" : ""}" data-mod-rfilter="dismissed">Dismissed (${dismissedCount})</button>
+            <button type="button" class="feed-chip${state.modReportFilter === "all" ? " active" : ""}" data-mod-rfilter="all">All (${all.length})</button>
+          </div>
+          <input type="search" id="mod-search-input" class="input mod-search" placeholder="Search reports…" value="${esc(state.modSearch)}" aria-label="Search reports" />
+        </div>
+        <div class="mod-list">${rows}</div>
+      `;
+    } else if (tab === "projects") {
+      const list = (d.projects || []).filter((pr) => {
+        if (!q) return true;
+        return [pr.title, pr.owner, pr.visibility, pr.description].some((v) => String(v || "").toLowerCase().includes(q));
+      });
+      const rows = list.length
+        ? list.map((pr) => `
+          <article class="mod-row">
+            <div class="mod-row-main">
+              <div class="mod-row-head">
+                ${pr.isPotd ? `<span class="mod-tag is-solid">POTD</span>` : ""}
+                ${pr.featured ? `<span class="mod-tag is-solid">Featured</span>` : ""}
+                <span class="mod-tag">${esc(pr.visibility)}</span>
+                <h3 class="mod-row-title"><a href="#/p/${esc(pr.id)}" class="text-link">${esc(pr.title)}</a></h3>
+              </div>
+              ${pr.description ? `<p class="mod-row-sub">${esc(pr.description)}</p>` : ""}
+              <div class="mod-row-meta">
+                <span>by <a href="#/u/${encodeURIComponent(pr.owner)}" class="text-link">@${esc(pr.owner)}</a></span>
+                <span>${pr.trackCount} ${pr.trackCount === 1 ? "track" : "tracks"}</span>
+                <span>${pr.commentCount} ${pr.commentCount === 1 ? "note" : "notes"}</span>
+                <span>${esc(fmtModTime(pr.updatedAt || pr.createdAt))}</span>
+              </div>
+            </div>
+            <div class="mod-row-actions">
+              ${pr.visibility === "public"
+                ? `<button type="button" class="btn btn-secondary btn-sm" data-mod-proj="${esc(pr.id)}" data-action="${pr.featured ? "unfeature" : "feature"}">${pr.featured ? "Unfeature" : "Feature"}</button>
+                   <button type="button" class="btn btn-secondary btn-sm" data-mod-proj="${esc(pr.id)}" data-action="${pr.isPotd ? "clear_potd" : "set_potd"}">${pr.isPotd ? "Unpin POTD" : "Set POTD"}</button>
+                   <button type="button" class="btn btn-secondary btn-sm" data-mod-proj="${esc(pr.id)}" data-action="set_visibility" data-vis="private">Hide</button>`
+                : `<button type="button" class="btn btn-secondary btn-sm" data-mod-proj="${esc(pr.id)}" data-action="set_visibility" data-vis="public">Make public</button>`}
+              <button type="button" class="btn btn-danger btn-sm" data-mod-proj="${esc(pr.id)}" data-action="delete">Delete</button>
+            </div>
+          </article>
+        `).join("")
+        : `<div class="empty-state"><p class="empty-title">No matching projects</p></div>`;
+
+      el.modContent.innerHTML = `
+        <div class="mod-toolbar">
+          <span class="mono-small">${list.length} ${list.length === 1 ? "project" : "projects"} · ${(d.featuredIds || []).length} featured</span>
+          <input type="search" id="mod-search-input" class="input mod-search" placeholder="Search title or @handle…" value="${esc(state.modSearch)}" aria-label="Search projects" />
+        </div>
+        <div class="mod-list">${rows}</div>
+      `;
+    } else if (tab === "comments") {
+      const list = (d.recentComments || []).filter((c) => {
+        if (!q) return true;
+        return [c.body, c.author, c.projectTitle, c.trackTitle].some((v) => String(v || "").toLowerCase().includes(q));
+      });
+      const rows = list.length
+        ? list.map((c) => `
+          <article class="mod-row">
+            <div class="mod-row-main">
+              <div class="mod-row-head">
+                <a href="#/u/${encodeURIComponent(c.author)}" class="text-link"><strong>@${esc(c.author)}</strong></a>
+                <span class="mono-small">on <a href="#/p/${esc(c.projectId)}" class="text-link">${esc(c.projectTitle)}</a> · ${esc(c.trackTitle)}</span>
+              </div>
+              <p class="mod-row-sub">${esc(c.body)}</p>
+              <div class="mod-row-meta">
+                <span>${esc(fmtModTime(c.createdAt))}</span>
+              </div>
+            </div>
+            <div class="mod-row-actions">
+              <a href="#/p/${esc(c.projectId)}" class="btn btn-secondary btn-sm">Open</a>
+              <button type="button" class="btn btn-danger btn-sm" data-mod-del-comment="${esc(c.id)}" data-pid="${esc(c.projectId)}" data-tid="${esc(c.trackId)}">Delete</button>
+            </div>
+          </article>
+        `).join("")
+        : `<div class="empty-state"><p class="empty-title">No recent notes</p></div>`;
+
+      el.modContent.innerHTML = `
+        <div class="mod-toolbar">
+          <span class="mono-small">Latest ${list.length} feedback notes</span>
+          <input type="search" id="mod-search-input" class="input mod-search" placeholder="Search note text or @handle…" value="${esc(state.modSearch)}" aria-label="Search notes" />
+        </div>
+        <div class="mod-list">${rows}</div>
+      `;
+    } else if (tab === "users") {
+      const list = (d.accounts || []).filter((u) => {
+        if (!q) return true;
+        return [u.handle, u.displayName, u.role, u.suspendedReason].some((v) => String(v || "").toLowerCase().includes(q));
+      });
+      const rows = list.map((u) => {
+        const isSelf = state.user && u.handle.toLowerCase() === state.user.toLowerCase();
+        const roleTag = u.role !== "member" ? `<span class="mod-tag is-solid">${esc(u.role)}</span>` : `<span class="mod-tag">member</span>`;
+        const suspTag = u.suspended ? `<span class="mod-tag is-solid">Suspended</span>` : "";
+        const canSuspend = !isSelf && (isAdminUser() || u.role === "member");
+        const roleCtrl = isAdminUser() && !isSelf
+          ? `<select class="input sort-select" data-mod-role-select="${esc(u.handle)}" aria-label="Role for @${esc(u.handle)}">
+              <option value="member"${u.role === "member" ? " selected" : ""}>Member</option>
+              <option value="moderator"${u.role === "moderator" ? " selected" : ""}>Moderator</option>
+              <option value="admin"${u.role === "admin" ? " selected" : ""}>Admin</option>
+            </select>`
+          : "";
+        const suspBtn = canSuspend
+          ? `<button type="button" class="btn ${u.suspended ? "btn-secondary" : "btn-danger"} btn-sm" data-mod-suspend="${esc(u.handle)}" data-suspend="${u.suspended ? "0" : "1"}">${u.suspended ? "Unsuspend" : "Suspend"}</button>`
+          : "";
+        return `
+          <article class="mod-row">
+            <div class="mod-row-main">
+              <div class="mod-row-head">
+                <h3 class="mod-row-title"><a href="#/u/${encodeURIComponent(u.handle)}" class="text-link">@${esc(u.handle)}</a></h3>
+                ${roleTag}
+                ${suspTag}
+              </div>
+              <p class="mod-row-sub">${esc(u.displayName)}${u.suspended && u.suspendedReason ? ` · Reason: ${esc(u.suspendedReason)}` : ""}</p>
+              <div class="mod-row-meta">
+                <span>${u.projectCount} ${u.projectCount === 1 ? "project" : "projects"}</span>
+                <span>Joined ${esc(fmtModTime(u.createdAt))}</span>
+              </div>
+            </div>
+            <div class="mod-row-actions">
+              ${roleCtrl}
+              ${suspBtn}
+            </div>
+          </article>
+        `;
+      }).join("");
+
+      const inviteCard = isAdminUser()
+        ? `<div class="mod-panel-card">
+            <div class="field-label-row">
+              <span class="field-label">Moderator invite code</span>
+              <span class="mono-small">${d.modCode ? "Active" : "Disabled"}</span>
+            </div>
+            <p class="modal-note">Share this code with trusted users so they can claim Moderator status in Account settings. Leave blank to disable.</p>
+            <form id="mod-code-form" class="mod-word-form">
+              <input type="text" id="mod-code-input" class="input" maxlength="64" placeholder="Set or clear invite code…" value="${esc(d.modCode || "")}" />
+              <button type="submit" class="btn btn-secondary btn-sm">Save code</button>
+            </form>
+          </div>`
+        : "";
+
+      el.modContent.innerHTML = `
+        ${inviteCard}
+        <div class="mod-toolbar">
+          <span class="mono-small">${list.length} ${list.length === 1 ? "account" : "accounts"}</span>
+          <input type="search" id="mod-search-input" class="input mod-search" placeholder="Search @handle or role…" value="${esc(state.modSearch)}" aria-label="Search accounts" />
+        </div>
+        <div class="mod-list">${rows || `<div class="empty-state"><p class="empty-title">No matching accounts</p></div>`}</div>
+      `;
+    } else if (tab === "words") {
+      const wf = d.wordFilter || { activeCount: 0, customWords: [], defaultWords: [] };
+      const customChips = (wf.customWords || []).length
+        ? (wf.customWords || []).map((w) => `<button type="button" class="mod-word-chip" data-mod-word="${esc(w)}" data-word-action="remove" title="Click to remove">${esc(w)} ×</button>`).join("")
+        : `<span class="mono-small">No custom terms added yet.</span>`;
+      const defaultChips = (wf.defaultWords || []).map((item) => `
+        <button type="button" class="mod-word-chip${item.enabled ? "" : " is-disabled"}" data-mod-word="${esc(item.word)}" data-word-action="${item.enabled ? "remove" : "restore_default"}" title="${item.enabled ? "Click to disable" : "Click to re-enable"}">${esc(item.word)} ${item.enabled ? "×" : "+"}</button>
+      `).join("");
+
+      el.modContent.innerHTML = `
+        <div class="mod-panel-card">
+          <div class="field-label-row">
+            <h2 class="section-title">Word filter (${wf.activeCount} active)</h2>
+          </div>
+          <p class="modal-note">Blocked terms are automatically censored across projects, tracks, notes, profiles, and messages.</p>
+          <form id="mod-word-form" class="mod-word-form">
+            <input type="text" id="mod-word-input" class="input" maxlength="64" placeholder="Add blocked word or phrase…" required />
+            <button type="submit" class="btn btn-primary btn-sm">Add term</button>
+          </form>
+        </div>
+        <div class="mod-panel-card">
+          <h3 class="section-title">Custom blocked terms (${(wf.customWords || []).length})</h3>
+          <div class="mod-word-grid">${customChips}</div>
+        </div>
+        <div class="mod-panel-card">
+          <h3 class="section-title">Built-in terms</h3>
+          <p class="modal-note">Click a term to toggle it off or restore it.</p>
+          <div class="mod-word-grid">${defaultChips}</div>
+        </div>
+      `;
+    } else if (tab === "audit") {
+      const logs = (d.auditLog || []).filter((a) => {
+        if (!q) return true;
+        return [a.actor, a.action, a.target, a.details].some((v) => String(v || "").toLowerCase().includes(q));
+      });
+      const rows = logs.length
+        ? logs.map((a) => `
+          <article class="mod-row">
+            <div class="mod-row-main">
+              <div class="mod-row-head">
+                <span class="mod-tag">${esc(a.action.replace(/_/g, " "))}</span>
+                <h3 class="mod-row-title">${esc(a.target || "—")}</h3>
+              </div>
+              ${a.details ? `<p class="mod-row-sub">${esc(a.details)}</p>` : ""}
+              <div class="mod-row-meta">
+                <span>by @${esc(a.actor)}</span>
+                <span>${esc(fmtModTime(a.createdAt))}</span>
+              </div>
+            </div>
+          </article>
+        `).join("")
+        : `<div class="empty-state"><p class="empty-title">No audit events yet</p></div>`;
+
+      el.modContent.innerHTML = `
+        <div class="mod-toolbar">
+          <span class="mono-small">Latest ${logs.length} moderation actions</span>
+          <input type="search" id="mod-search-input" class="input mod-search" placeholder="Filter audit log…" value="${esc(state.modSearch)}" aria-label="Search audit log" />
+        </div>
+        <div class="mod-list">${rows}</div>
+      `;
+    }
+  }
+
+  el.modTabs?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-mod-tab]");
+    if (!btn) return;
+    state.modTab = btn.dataset.modTab || "reports";
+    state.modSearch = "";
+    renderModView();
+  });
+
+  el.modContent?.addEventListener("input", (e) => {
+    if (e.target?.id === "mod-search-input") {
+      state.modSearch = e.target.value;
+      const pos = e.target.selectionStart;
+      renderModView();
+      const next = $("#mod-search-input");
+      if (next) {
+        next.focus();
+        if (typeof pos === "number") next.setSelectionRange(pos, pos);
+      }
+    }
+  });
+
+  el.modContent?.addEventListener("change", async (e) => {
+    const sel = e.target.closest("[data-mod-role-select]");
+    if (!sel) return;
+    const handle = sel.dataset.modRoleSelect;
+    const role = sel.value;
+    try {
+      await api(`/api/mod/users/${encodeURIComponent(handle)}/role`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role }),
+      });
+      toast(`Updated @${handle} to ${role}`);
+      await loadModOverview();
+    } catch (err) {
+      toast(err.message);
+      await loadModOverview();
+    }
+  });
+
+  el.modContent?.addEventListener("submit", async (e) => {
+    if (e.target?.id === "mod-word-form") {
+      e.preventDefault();
+      const inp = $("#mod-word-input");
+      const word = (inp?.value || "").trim();
+      if (!word) return;
+      try {
+        await api("/api/mod/words", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "add", word }),
+        });
+        toast(`Added "${word}" to filter`);
+        await loadModOverview();
+      } catch (err) { toast(err.message); }
+    } else if (e.target?.id === "mod-code-form") {
+      e.preventDefault();
+      const modCode = ($("#mod-code-input")?.value || "").trim();
+      try {
+        await api("/api/mod/code", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ modCode }),
+        });
+        toast(modCode ? "Moderator invite code saved" : "Moderator invite code cleared");
+        await loadModOverview();
+      } catch (err) { toast(err.message); }
+    }
+  });
+
+  el.modContent?.addEventListener("click", async (e) => {
+    const rf = e.target.closest("[data-mod-rfilter]");
+    if (rf) {
+      state.modReportFilter = rf.dataset.modRfilter || "open";
+      renderModView();
+      return;
+    }
+
+    const rBtn = e.target.closest("[data-mod-report]");
+    if (rBtn) {
+      const id = rBtn.dataset.modReport;
+      const status = rBtn.dataset.status;
+      try {
+        await api(`/api/mod/reports/${encodeURIComponent(id)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status }),
+        });
+        toast(`Report ${status}`);
+        await loadModOverview();
+      } catch (err) { toast(err.message); }
+      return;
+    }
+
+    const pBtn = e.target.closest("[data-mod-proj]");
+    if (pBtn) {
+      const pid = pBtn.dataset.modProj;
+      const action = pBtn.dataset.action;
+      const vis = pBtn.dataset.vis;
+      const repId = pBtn.dataset.reportId;
+      if (action === "delete" && !window.confirm("Permanently remove this project?")) return;
+      try {
+        await api(`/api/mod/projects/${encodeURIComponent(pid)}/action`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, visibility: vis }),
+        });
+        if (repId) {
+          await api(`/api/mod/reports/${encodeURIComponent(repId)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: "resolved", note: `Project ${action}` }),
+          }).catch(() => {});
+        }
+        toast(action === "delete" ? "Project removed" : "Project updated");
+        await loadModOverview();
+      } catch (err) { toast(err.message); }
+      return;
+    }
+
+    const cBtn = e.target.closest("[data-mod-del-comment]");
+    if (cBtn) {
+      if (!window.confirm("Delete this note?")) return;
+      const commentId = cBtn.dataset.modDelComment;
+      const projectId = cBtn.dataset.pid;
+      const trackId = cBtn.dataset.tid;
+      const repId = cBtn.dataset.reportId;
+      try {
+        await api("/api/mod/comments", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectId, trackId, commentId }),
+        });
+        if (repId) {
+          await api(`/api/mod/reports/${encodeURIComponent(repId)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: "resolved", note: "Note removed" }),
+          }).catch(() => {});
+        }
+        toast("Note removed");
+        await loadModOverview();
+      } catch (err) { toast(err.message); }
+      return;
+    }
+
+    const sBtn = e.target.closest("[data-mod-suspend]");
+    if (sBtn) {
+      const handle = sBtn.dataset.modSuspend;
+      const suspended = sBtn.dataset.suspend === "1";
+      const repId = sBtn.dataset.reportId;
+      let reason = "";
+      if (suspended) {
+        const input = window.prompt(`Reason for suspending @${handle} (optional):`, "");
+        if (input === null) return;
+        reason = input.trim();
+      }
+      try {
+        await api(`/api/mod/users/${encodeURIComponent(handle)}/suspend`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ suspended, reason }),
+        });
+        if (repId && suspended) {
+          await api(`/api/mod/reports/${encodeURIComponent(repId)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: "resolved", note: reason || "Account suspended" }),
+          }).catch(() => {});
+        }
+        toast(suspended ? `Suspended @${handle}` : `Unsuspended @${handle}`);
+        await loadModOverview();
+      } catch (err) { toast(err.message); }
+      return;
+    }
+
+    const wBtn = e.target.closest("[data-mod-word]");
+    if (wBtn) {
+      const word = wBtn.dataset.modWord;
+      const action = wBtn.dataset.wordAction || "remove";
+      try {
+        await api("/api/mod/words", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, word }),
+        });
+        toast(action === "remove" ? `Removed "${word}"` : `Restored "${word}"`);
+        await loadModOverview();
+      } catch (err) { toast(err.message); }
+    }
+  });
+
   el.epGearPreset?.addEventListener("change", () => {
     const v = el.epGearPreset.value;
     if (v === "custom") {
@@ -3450,6 +4234,7 @@
       el.editProfileModal.hidden = true;
       if (el.followListModal) el.followListModal.hidden = true;
       if (el.notifModal) el.notifModal.hidden = true;
+      if (el.reportModal) el.reportModal.hidden = true;
       return;
     }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
