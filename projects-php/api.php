@@ -1856,6 +1856,184 @@ if ($method === 'DELETE' && $path === '/api/auth/sessions') {
     json_out(200, ['ok' => true, 'keptCurrent' => false]);
 }
 
+function rename_handle_across_data(string $oldHandle, string $newHandle, string $userId): void {
+    $oldKey = strtolower($oldHandle);
+    $newKey = strtolower($newHandle);
+    if ($oldKey === '' || $newKey === '') return;
+
+    $sdb = read_sessions();
+    $sChanged = false;
+    foreach ($sdb['sessions'] as &$s) {
+        if (($s['userId'] ?? '') === $userId || strtolower((string)($s['handle'] ?? '')) === $oldKey) {
+            if (($s['handle'] ?? '') !== $newHandle) {
+                $s['handle'] = $newHandle;
+                $sChanged = true;
+            }
+        }
+    }
+    unset($s);
+    if ($sChanged) write_sessions($sdb);
+
+    $pdb = read_profiles();
+    $pChanged = false;
+    foreach ($pdb['profiles'] as &$p) {
+        if (strtolower((string)($p['handle'] ?? '')) === $oldKey && ($p['handle'] ?? '') !== $newHandle) {
+            $p['handle'] = $newHandle;
+            $pChanged = true;
+        }
+        if (isset($p['followers']) && is_array($p['followers'])) {
+            $nextFollowers = [];
+            $seen = [];
+            $fMod = false;
+            foreach ($p['followers'] as $f) {
+                $fk = strtolower((string)$f);
+                $mapped = $fk === $oldKey ? $newKey : $fk;
+                if ($fk === $oldKey) $fMod = true;
+                if ($mapped !== '' && !isset($seen[$mapped])) {
+                    $seen[$mapped] = true;
+                    $nextFollowers[] = $mapped;
+                }
+            }
+            if ($fMod || count($nextFollowers) !== count($p['followers'])) {
+                $p['followers'] = $nextFollowers;
+                $pChanged = true;
+            }
+        }
+    }
+    unset($p);
+    if ($pChanged) write_profiles($pdb);
+
+    $db = read_db();
+    $dbChanged = false;
+    foreach ($db['projects'] as &$pr) {
+        if (strtolower((string)($pr['owner'] ?? '')) === $oldKey && ($pr['owner'] ?? '') !== $newHandle) {
+            $pr['owner'] = $newHandle;
+            $dbChanged = true;
+        }
+        if (strtolower((string)($pr['artist'] ?? '')) === $oldKey && ($pr['artist'] ?? '') !== $newHandle) {
+            $pr['artist'] = $newHandle;
+            $dbChanged = true;
+        }
+        if (isset($pr['contributors']) && is_array($pr['contributors'])) {
+            $nextContrib = [];
+            $seen = [];
+            $cMod = false;
+            foreach ($pr['contributors'] as $c) {
+                $ck = strtolower((string)$c);
+                $val = $ck === $oldKey ? $newHandle : $c;
+                if ($ck === $oldKey && $c !== $newHandle) $cMod = true;
+                $vk = strtolower((string)$val);
+                if ($vk !== '' && !isset($seen[$vk])) {
+                    $seen[$vk] = true;
+                    $nextContrib[] = $val;
+                }
+            }
+            if ($cMod || count($nextContrib) !== count($pr['contributors'])) {
+                $pr['contributors'] = $nextContrib;
+                $dbChanged = true;
+            }
+        }
+        if (isset($pr['contributorRoles']) && is_array($pr['contributorRoles']) && array_key_exists($oldKey, $pr['contributorRoles'])) {
+            $roleVal = $pr['contributorRoles'][$oldKey];
+            unset($pr['contributorRoles'][$oldKey]);
+            if (!array_key_exists($newKey, $pr['contributorRoles'])) {
+                $pr['contributorRoles'][$newKey] = $roleVal;
+            }
+            $dbChanged = true;
+        }
+        if (isset($pr['reposts']) && is_array($pr['reposts'])) {
+            foreach ($pr['reposts'] as &$r) {
+                if (strtolower((string)($r['handle'] ?? '')) === $oldKey && ($r['handle'] ?? '') !== $newHandle) {
+                    $r['handle'] = $newHandle;
+                    $dbChanged = true;
+                }
+            }
+            unset($r);
+        }
+        if (isset($pr['tracks']) && is_array($pr['tracks'])) {
+            foreach ($pr['tracks'] as &$tr) {
+                if (isset($tr['versions']) && is_array($tr['versions'])) {
+                    foreach ($tr['versions'] as &$v) {
+                        if (isset($v['votes']) && is_array($v['votes'])) {
+                            $nextVotes = [];
+                            $seen = [];
+                            $vMod = false;
+                            foreach ($v['votes'] as $vt) {
+                                $vk = strtolower((string)$vt);
+                                $mapped = $vk === $oldKey ? $newKey : $vk;
+                                if ($vk === $oldKey) $vMod = true;
+                                if ($mapped !== '' && !isset($seen[$mapped])) {
+                                    $seen[$mapped] = true;
+                                    $nextVotes[] = $mapped;
+                                }
+                            }
+                            if ($vMod || count($nextVotes) !== count($v['votes'])) {
+                                $v['votes'] = $nextVotes;
+                                $dbChanged = true;
+                            }
+                        }
+                    }
+                    unset($v);
+                }
+                if (isset($tr['comments']) && is_array($tr['comments'])) {
+                    foreach ($tr['comments'] as &$c) {
+                        if (strtolower((string)($c['author'] ?? '')) === $oldKey && ($c['author'] ?? '') !== $newHandle) {
+                            $c['author'] = $newHandle;
+                            $dbChanged = true;
+                        }
+                    }
+                    unset($c);
+                }
+            }
+            unset($tr);
+        }
+    }
+    unset($pr);
+    if ($dbChanged) write_db($db);
+
+    $ndb = read_notifications();
+    $nChanged = false;
+    $oldUserLink = '#/u/' . rawurlencode($oldHandle);
+    $newUserLink = '#/u/' . rawurlencode($newHandle);
+    $oldDmLink = '#/dm/' . rawurlencode($oldHandle);
+    $newDmLink = '#/dm/' . rawurlencode($newHandle);
+    foreach ($ndb['notifications'] as &$n) {
+        if (strtolower((string)($n['recipient'] ?? '')) === $oldKey && ($n['recipient'] ?? '') !== $newKey) {
+            $n['recipient'] = $newKey;
+            $nChanged = true;
+        }
+        if (strtolower((string)($n['actor'] ?? '')) === $oldKey && ($n['actor'] ?? '') !== $newHandle) {
+            $n['actor'] = $newHandle;
+            $nChanged = true;
+        }
+        $lnk = (string)($n['link'] ?? '');
+        if ($lnk === $oldUserLink || $lnk === '#/u/' . $oldHandle) {
+            $n['link'] = $newUserLink;
+            $nChanged = true;
+        } elseif ($lnk === $oldDmLink || $lnk === '#/dm/' . $oldHandle) {
+            $n['link'] = $newDmLink;
+            $nChanged = true;
+        }
+    }
+    unset($n);
+    if ($nChanged) write_notifications($ndb);
+
+    $mdb = read_messages();
+    $mChanged = false;
+    foreach ($mdb['messages'] as &$m) {
+        if (strtolower((string)($m['from'] ?? '')) === $oldKey && ($m['from'] ?? '') !== $newHandle) {
+            $m['from'] = $newHandle;
+            $mChanged = true;
+        }
+        if (strtolower((string)($m['to'] ?? '')) === $oldKey && ($m['to'] ?? '') !== $newHandle) {
+            $m['to'] = $newHandle;
+            $mChanged = true;
+        }
+    }
+    unset($m);
+    if ($mChanged) write_messages($mdb);
+}
+
 if ($method === 'PATCH' && $path === '/api/auth/account') {
     $u = require_auth();
     $b = read_json_body();
@@ -1866,7 +2044,26 @@ if ($method === 'PATCH' && $path === '/api/auth/account') {
     }
     if ($idx === null) json_out(404, ['error' => 'Account not found.']);
     $account = &$adb['accounts'][$idx];
+    $oldHandle = (string)$account['handle'];
+    $changedHandle = false;
     $changedPw = false;
+
+    if (isset($b['handle']) && is_string($b['handle'])) {
+        $nextHandle = sanitize_text(ltrim(trim($b['handle']), '@'), 24);
+        if (!preg_match(HANDLE_RE, $nextHandle)) {
+            json_out(400, ['error' => 'Handle must be 3–24 characters using letters, numbers, dots, underscores, or hyphens.']);
+        }
+        $nextKey = strtolower($nextHandle);
+        foreach ($adb['accounts'] as $a) {
+            if ($a['id'] !== $account['id'] && strtolower($a['handle']) === $nextKey) {
+                json_out(409, ['error' => 'That handle is already taken.']);
+            }
+        }
+        if ($nextHandle !== $account['handle']) {
+            $account['handle'] = $nextHandle;
+            $changedHandle = true;
+        }
+    }
 
     if (isset($b['email']) && is_string($b['email'])) {
         $email = strtolower(sanitize_text($b['email'], 160));
@@ -1891,11 +2088,20 @@ if ($method === 'PATCH' && $path === '/api/auth/account') {
     }
 
     write_accounts($adb);
+    if ($changedHandle) {
+        rename_handle_across_data($oldHandle, (string)$account['handle'], (string)$account['id']);
+    }
     if ($changedPw) {
         revoke_all_user_sessions($account['id']);
         create_session($account);
     }
-    json_out(200, ['user' => sanitize_account($account)]);
+    $pdb = read_profiles();
+    $prof = ensure_profile($pdb, (string)$account['handle']);
+    $db = read_db();
+    json_out(200, [
+        'user' => sanitize_account($account),
+        'profile' => build_profile_summary($prof, $pdb['profiles'], $db['projects'], (string)$account['handle']),
+    ]);
 }
 
 if ($method === 'DELETE' && $path === '/api/auth/account') {

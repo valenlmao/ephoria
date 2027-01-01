@@ -25,7 +25,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Montserrat:wght@200;300;400&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20270101a" />
+  <link rel="stylesheet" href="/styles.css?v=20270101b" />
 </head>
 <body>
   <header class="topbar">
@@ -433,6 +433,16 @@
           <span class="member-stats" id="acct-joined-meta"></span>
         </div>
 
+        <form id="acct-handle-form" class="acct-section">
+          <h3 class="section-title">Handle</h3>
+          <p class="modal-note">3–24 characters using letters, numbers, dots, underscores, or hyphens.</p>
+          <div class="acct-inline-row">
+            <input type="text" id="acct-handle" class="input" autocomplete="username" minlength="3" maxlength="24" required />
+            <button type="submit" class="btn btn-secondary btn-sm" id="acct-handle-save">Save handle</button>
+          </div>
+          <p class="field-error" id="acct-handle-error" hidden></p>
+        </form>
+
         <form id="acct-email-form" class="acct-section">
           <h3 class="section-title">Email address</h3>
           <div class="acct-inline-row">
@@ -532,6 +542,10 @@
               </div>
             </div>
           </div>
+        </div>
+        <div class="dz-row">
+          <span class="mono-small" id="ep-handle-label"></span>
+          <button type="button" class="text-btn" id="ep-change-handle-btn">Change handle</button>
         </div>
         <div class="two-col">
           <div class="field">
@@ -652,6 +666,6 @@
 
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
-  <script src="/app.js?v=20270101a"></script>
+  <script src="/app.js?v=20270101b"></script>
 </body>
 </html>

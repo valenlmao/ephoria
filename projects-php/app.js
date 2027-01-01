@@ -191,6 +191,10 @@
     acctClose: $("#acct-close"),
     acctHandleMeta: $("#acct-handle-meta"),
     acctJoinedMeta: $("#acct-joined-meta"),
+    acctHandleForm: $("#acct-handle-form"),
+    acctHandle: $("#acct-handle"),
+    acctHandleSave: $("#acct-handle-save"),
+    acctHandleError: $("#acct-handle-error"),
     acctEmailForm: $("#acct-email-form"),
     acctEmail: $("#acct-email"),
     acctEmailError: $("#acct-email-error"),
@@ -211,6 +215,8 @@
     epClose: $("#ep-close"),
     epCancel: $("#ep-cancel"),
     epForm: $("#edit-profile-form"),
+    epHandleLabel: $("#ep-handle-label"),
+    epChangeHandleBtn: $("#ep-change-handle-btn"),
     epAvatarPreview: $("#ep-avatar-preview"),
     epAvatarInput: $("#ep-avatar-input"),
     epAvatarUpload: $("#ep-avatar-upload"),
@@ -2283,6 +2289,7 @@
       state.draftAvatar = p.avatar ? { ...p.avatar } : null;
       updateEpAvatarPreview();
 
+      if (el.epHandleLabel) el.epHandleLabel.textContent = `@${p.handle}`;
       el.epFeatured.innerHTML = `<option value="">None</option>` + owned
         .map((pr) => `<option value="${esc(pr.id)}">${esc(pr.title)} (${esc(pr.visibility)})</option>`)
         .join("");
@@ -2340,11 +2347,13 @@
     }
   }
 
-  function openAccountSettingsModal() {
+  function openAccountSettingsModal(focusHandle = false) {
     if (!requireSignedIn("Sign in to access account settings.")) return;
     const acc = state.account;
     el.acctHandleMeta.textContent = `@${acc.handle}`;
     el.acctJoinedMeta.textContent = acc.createdAt ? `Joined ${new Date(acc.createdAt).toLocaleDateString()}` : "";
+    if (el.acctHandle) el.acctHandle.value = acc.handle || "";
+    if (el.acctHandleError) el.acctHandleError.hidden = true;
     el.acctEmail.value = acc.email || "";
     el.acctCurPw.value = "";
     el.acctNewPw.value = "";
@@ -2356,6 +2365,7 @@
     el.acctDelForm.hidden = true;
     el.acctDelToggle.hidden = false;
     el.acctModal.hidden = false;
+    if (focusHandle) el.acctHandle?.focus();
     loadActiveSessions();
   }
 
@@ -2581,6 +2591,42 @@
 
   // Account settings modal events
   el.acctClose.addEventListener("click", () => { el.acctModal.hidden = true; });
+  el.epChangeHandleBtn?.addEventListener("click", () => {
+    el.editProfileModal.hidden = true;
+    openAccountSettingsModal(true);
+  });
+  el.acctHandleForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (el.acctHandleError) el.acctHandleError.hidden = true;
+    const raw = (el.acctHandle?.value || "").trim().replace(/^@+/, "");
+    if (!raw) return;
+    const prevHandle = state.user;
+    if (el.acctHandleSave) el.acctHandleSave.disabled = true;
+    try {
+      const data = await api("/api/auth/account", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ handle: raw }),
+      });
+      setAuthSession(data.user, data.profile || state.currentProfile);
+      el.acctHandleMeta.textContent = `@${data.user.handle}`;
+      if (el.acctHandle) el.acctHandle.value = data.user.handle;
+      toast("Handle updated");
+      if (!el.viewProfile.hidden && state.activeProfileHandle && state.activeProfileHandle.toLowerCase() === prevHandle.toLowerCase()) {
+        state.activeProfileHandle = data.user.handle;
+        navigate(`#/u/${encodeURIComponent(data.user.handle)}`);
+      } else {
+        handleHash();
+      }
+    } catch (err) {
+      if (el.acctHandleError) {
+        el.acctHandleError.hidden = false;
+        el.acctHandleError.textContent = err.message;
+      }
+    } finally {
+      if (el.acctHandleSave) el.acctHandleSave.disabled = false;
+    }
+  });
   el.acctEmailForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     el.acctEmailError.hidden = true;

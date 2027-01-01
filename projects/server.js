@@ -1695,6 +1695,168 @@ app.delete("/api/auth/sessions", requireAuth, (req, res) => {
   res.json({ ok: true, keptCurrent: false });
 });
 
+function renameHandleAcrossData(oldHandle, newHandle, userId) {
+  const oldKey = String(oldHandle || "").toLowerCase();
+  const newKey = String(newHandle || "").toLowerCase();
+  if (!oldKey || !newKey) return;
+
+  const sdb = readSessions();
+  let sChanged = false;
+  for (const s of sdb.sessions) {
+    if (s.userId === userId || String(s.handle || "").toLowerCase() === oldKey) {
+      if (s.handle !== newHandle) {
+        s.handle = newHandle;
+        sChanged = true;
+      }
+    }
+  }
+  if (sChanged) writeSessions(sdb);
+
+  const pdb = readProfiles();
+  let pChanged = false;
+  for (const p of pdb.profiles) {
+    if (String(p.handle || "").toLowerCase() === oldKey && p.handle !== newHandle) {
+      p.handle = newHandle;
+      pChanged = true;
+    }
+    if (Array.isArray(p.followers)) {
+      const nextFollowers = [];
+      const seen = new Set();
+      let fMod = false;
+      for (const f of p.followers) {
+        const fk = String(f || "").toLowerCase();
+        const mapped = fk === oldKey ? newKey : fk;
+        if (fk === oldKey) fMod = true;
+        if (mapped && !seen.has(mapped)) {
+          seen.add(mapped);
+          nextFollowers.push(mapped);
+        }
+      }
+      if (fMod || nextFollowers.length !== p.followers.length) {
+        p.followers = nextFollowers;
+        pChanged = true;
+      }
+    }
+  }
+  if (pChanged) writeProfiles(pdb);
+
+  const db = readDb();
+  let dbChanged = false;
+  for (const pr of db.projects) {
+    if (String(pr.owner || "").toLowerCase() === oldKey && pr.owner !== newHandle) {
+      pr.owner = newHandle;
+      dbChanged = true;
+    }
+    if (String(pr.artist || "").toLowerCase() === oldKey && pr.artist !== newHandle) {
+      pr.artist = newHandle;
+      dbChanged = true;
+    }
+    if (Array.isArray(pr.contributors)) {
+      const nextContrib = [];
+      const seen = new Set();
+      let cMod = false;
+      for (const c of pr.contributors) {
+        const ck = String(c || "").toLowerCase();
+        const val = ck === oldKey ? newHandle : c;
+        if (ck === oldKey && c !== newHandle) cMod = true;
+        const vk = String(val || "").toLowerCase();
+        if (vk && !seen.has(vk)) {
+          seen.add(vk);
+          nextContrib.push(val);
+        }
+      }
+      if (cMod || nextContrib.length !== pr.contributors.length) {
+        pr.contributors = nextContrib;
+        dbChanged = true;
+      }
+    }
+    if (pr.contributorRoles && typeof pr.contributorRoles === "object" && Object.prototype.hasOwnProperty.call(pr.contributorRoles, oldKey)) {
+      const roleVal = pr.contributorRoles[oldKey];
+      delete pr.contributorRoles[oldKey];
+      if (!Object.prototype.hasOwnProperty.call(pr.contributorRoles, newKey)) {
+        pr.contributorRoles[newKey] = roleVal;
+      }
+      dbChanged = true;
+    }
+    if (Array.isArray(pr.reposts)) {
+      for (const r of pr.reposts) {
+        if (String(r.handle || "").toLowerCase() === oldKey && r.handle !== newHandle) {
+          r.handle = newHandle;
+          dbChanged = true;
+        }
+      }
+    }
+    for (const tr of pr.tracks || []) {
+      for (const v of tr.versions || []) {
+        if (Array.isArray(v.votes)) {
+          const nextVotes = [];
+          const seen = new Set();
+          let vMod = false;
+          for (const vt of v.votes) {
+            const vk = String(vt || "").toLowerCase();
+            const mapped = vk === oldKey ? newKey : vk;
+            if (vk === oldKey) vMod = true;
+            if (mapped && !seen.has(mapped)) {
+              seen.add(mapped);
+              nextVotes.push(mapped);
+            }
+          }
+          if (vMod || nextVotes.length !== v.votes.length) {
+            v.votes = nextVotes;
+            dbChanged = true;
+          }
+        }
+      }
+      for (const c of tr.comments || []) {
+        if (String(c.author || "").toLowerCase() === oldKey && c.author !== newHandle) {
+          c.author = newHandle;
+          dbChanged = true;
+        }
+      }
+    }
+  }
+  if (dbChanged) writeDb(db);
+
+  const ndb = readNotifications();
+  let nChanged = false;
+  const oldUserLink = `#/u/${encodeURIComponent(oldHandle)}`;
+  const newUserLink = `#/u/${encodeURIComponent(newHandle)}`;
+  const oldDmLink = `#/dm/${encodeURIComponent(oldHandle)}`;
+  const newDmLink = `#/dm/${encodeURIComponent(newHandle)}`;
+  for (const n of ndb.notifications) {
+    if (String(n.recipient || "").toLowerCase() === oldKey && n.recipient !== newKey) {
+      n.recipient = newKey;
+      nChanged = true;
+    }
+    if (String(n.actor || "").toLowerCase() === oldKey && n.actor !== newHandle) {
+      n.actor = newHandle;
+      nChanged = true;
+    }
+    if (n.link === oldUserLink || n.link === `#/u/${oldHandle}`) {
+      n.link = newUserLink;
+      nChanged = true;
+    } else if (n.link === oldDmLink || n.link === `#/dm/${oldHandle}`) {
+      n.link = newDmLink;
+      nChanged = true;
+    }
+  }
+  if (nChanged) writeNotifications(ndb);
+
+  const mdb = readMessages();
+  let mChanged = false;
+  for (const m of mdb.messages) {
+    if (String(m.from || "").toLowerCase() === oldKey && m.from !== newHandle) {
+      m.from = newHandle;
+      mChanged = true;
+    }
+    if (String(m.to || "").toLowerCase() === oldKey && m.to !== newHandle) {
+      m.to = newHandle;
+      mChanged = true;
+    }
+  }
+  if (mChanged) writeMessages(mdb);
+}
+
 app.patch("/api/auth/account", requireAuth, (req, res) => {
   if (!checkAuthRateLimit(req, res)) return;
   const b = req.body || {};
@@ -1702,7 +1864,24 @@ app.patch("/api/auth/account", requireAuth, (req, res) => {
   const account = adb.accounts.find((a) => a.id === req.authUser.id);
   if (!account) return res.status(404).json({ error: "Account not found." });
 
+  const oldHandle = account.handle;
+  let changedHandle = false;
   let changedPassword = false;
+
+  if (typeof b.handle === "string") {
+    const nextHandle = sanitizeText(b.handle.trim().replace(/^@+/, ""), 24);
+    if (!HANDLE_RE.test(nextHandle)) {
+      return res.status(400).json({ error: "Handle must be 3–24 characters using letters, numbers, dots, underscores, or hyphens." });
+    }
+    const nextKey = nextHandle.toLowerCase();
+    if (adb.accounts.some((a) => a.id !== account.id && a.handle.toLowerCase() === nextKey)) {
+      return res.status(409).json({ error: "That handle is already taken." });
+    }
+    if (nextHandle !== account.handle) {
+      account.handle = nextHandle;
+      changedHandle = true;
+    }
+  }
 
   if (typeof b.email === "string") {
     const email = sanitizeText(b.email, 160).toLowerCase();
@@ -1729,11 +1908,20 @@ app.patch("/api/auth/account", requireAuth, (req, res) => {
   }
 
   writeAccounts(adb);
+  if (changedHandle) {
+    renameHandleAcrossData(oldHandle, account.handle, account.id);
+  }
   if (changedPassword) {
     revokeAllUserSessions(account.id);
     createSession(account, res, req);
   }
-  res.json({ user: sanitizeAccount(account) });
+  const pdb = readProfiles();
+  const profile = ensureProfile(pdb, account.handle);
+  const db = readDb();
+  res.json({
+    user: sanitizeAccount(account),
+    profile: buildProfileSummary(profile, pdb.profiles, db.projects, account.handle),
+  });
 });
 
 app.delete("/api/auth/account", requireAuth, (req, res) => {
