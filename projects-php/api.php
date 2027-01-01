@@ -819,7 +819,15 @@ function build_profile_summary(array $profile, array $allProfiles, array $allPro
             }
         }
     }
-    $followersList = array_map('strtolower', $profile['followers'] ?? []);
+    $visibleOwned = ($viewer !== '' && $viewer === $key) ? $allOwned : $publicProjects;
+    $trackCount = 0;
+    foreach ($visibleOwned as $pr) {
+        $trackCount += is_array($pr['tracks'] ?? null) ? count($pr['tracks']) : 0;
+    }
+    $followersList = array_values(array_unique(array_filter(array_map(
+        fn($f) => strtolower((string)$f),
+        is_array($profile['followers'] ?? null) ? $profile['followers'] : []
+    ))));
     $links = array_map(static function ($lnk) {
         if (is_array($lnk) && isset($lnk['label'])) {
             $lnk['label'] = censor_text((string)$lnk['label']);
@@ -840,8 +848,11 @@ function build_profile_summary(array $profile, array $allProfiles, array $allPro
         'followingCount' => count($following),
         'following' => $following,
         'isFollowing' => $viewer !== '' && in_array($viewer, $followersList, true),
+        'isSelf' => $viewer !== '' && $viewer === $key,
+        'projectCount' => count($visibleOwned),
         'publicProjectCount' => count($publicProjects),
-        'totalProjectCount' => $viewer === $key ? count($allOwned) : count($publicProjects),
+        'totalProjectCount' => count($allOwned),
+        'trackCount' => $trackCount,
         'joinedAt' => $profile['joinedAt'] ?? null,
     ];
 }
@@ -1639,16 +1650,39 @@ if (preg_match('#^/api/profiles/([^/]+)$#', $path, $m)) {
             fn($pr) => strtolower((string)$pr['owner']) === $targetKey && (($pr['visibility'] ?? '') === 'public' || $viewerKey === $targetKey)
         ));
         usort($projects, fn($a, $b) => strtotime((string)($b['updatedAt'] ?? $b['createdAt'])) <=> strtotime((string)($a['updatedAt'] ?? $a['createdAt'])));
-        $followingProfiles = [];
+        $summarized = array_map('summarize_project', $projects);
+        $featuredProject = null;
+        $featuredId = (string)($found['featuredProjectId'] ?? '');
+        if ($featuredId !== '') {
+            foreach ($summarized as $sp) {
+                if (($sp['id'] ?? '') === $featuredId) { $featuredProject = $sp; break; }
+            }
+        }
+        $followingList = [];
+        $profByKey = [];
         foreach ($pdb['profiles'] as $p) {
-            if (in_array($targetKey, array_map('strtolower', $p['followers'] ?? []), true)) {
-                $followingProfiles[] = build_profile_summary($p, $pdb['profiles'], $db['projects'], $viewer);
+            $pk = strtolower((string)($p['handle'] ?? ''));
+            if ($pk !== '') $profByKey[$pk] = $p;
+            if ($pk !== $targetKey && in_array($targetKey, array_map('strtolower', $p['followers'] ?? []), true)) {
+                $followingList[] = build_profile_summary($p, $pdb['profiles'], $db['projects'], $viewer);
+            }
+        }
+        $followerKeys = array_values(array_unique(array_filter(array_map(
+            fn($f) => strtolower((string)$f),
+            is_array($found['followers'] ?? null) ? $found['followers'] : []
+        ))));
+        $followersList = [];
+        foreach ($followerKeys as $fk) {
+            if (isset($profByKey[$fk])) {
+                $followersList[] = build_profile_summary($profByKey[$fk], $pdb['profiles'], $db['projects'], $viewer);
             }
         }
         json_out(200, [
             'profile' => build_profile_summary($found, $pdb['profiles'], $db['projects'], $viewer),
-            'projects' => array_map('summarize_project', $projects),
-            'followingProfiles' => $followingProfiles,
+            'projects' => $summarized,
+            'featuredProject' => $featuredProject,
+            'followingList' => $followingList,
+            'followersList' => $followersList,
         ]);
     }
 

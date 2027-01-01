@@ -1449,11 +1449,19 @@ app.get("/api/profiles/:handle", (req, res) => {
     .filter((other) => (other.handle || "").toLowerCase() !== targetKey && Array.isArray(other.followers) && other.followers.includes(targetKey))
     .map((other) => buildProfileSummary(other, pdb.profiles, db.projects, viewer));
 
+  const profByKey = new Map(pdb.profiles.map((p) => [String(p.handle || "").toLowerCase(), p]));
+  const followerKeys = [...new Set((profile.followers || []).map((f) => String(f || "").toLowerCase()).filter(Boolean))];
+  const followersList = followerKeys
+    .map((fk) => profByKey.get(fk))
+    .filter(Boolean)
+    .map((other) => buildProfileSummary(other, pdb.profiles, db.projects, viewer));
+
   res.json({
     profile: buildProfileSummary(profile, pdb.profiles, db.projects, viewer),
     projects,
     featuredProject,
     followingList,
+    followersList,
   });
 });
 

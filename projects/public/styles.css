@@ -922,10 +922,65 @@ main:not([hidden]) .reveal {
 .tab-count { font-family: var(--font-mono); font-size: 0.7rem; color: var(--color-ink-muted); margin-left: 3px; }
 
 .project-grid {
-  margin-top: 26px;
+  margin-top: 20px;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 28px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 22px 16px;
+}
+
+@media (max-width: 900px) {
+  .project-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .project-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 14px;
+  }
+}
+
+.follow-modal-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.follow-modal-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.follow-modal-row:last-child {
+  border-bottom: none;
+}
+
+.follow-modal-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.follow-modal-name {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.follow-modal-handle {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--color-ink-muted);
 }
 
 .project-card {
@@ -2233,7 +2288,6 @@ main:not([hidden]) .reveal {
   .spec-strip { grid-template-columns: minmax(0, 1fr); gap: 20px; margin-top: 40px; }
   .gallery-head { grid-template-columns: minmax(0, 1fr); align-items: start; }
   .members-search-wrap { width: 100%; }
-  .project-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .proj-hero { grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
   .proj-cover-wrap { width: 168px; }
   .prof-hero { grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -2268,7 +2322,7 @@ main:not([hidden]) .reveal {
   .ledger-thumb { width: 48px; }
   .ledger-end { grid-column: 2; }
   .acct-inline-row { grid-template-columns: minmax(0, 1fr); }
-  .project-grid { grid-template-columns: minmax(0, 1fr); }
+  .project-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
 }
 
 /* Notifications, Direct Messages & Contributors */

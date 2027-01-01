@@ -15,6 +15,7 @@
     feedQuery: "",
     feedFilter: "all",
     feedLayout: load("ephoria_feed_layout", "cards") === "list" ? "list" : "cards",
+    followModalMode: "followers",
     projects: [],
     dailyProject: null,
     counts: { all: 0, following: 0, mine: 0, public: 0 },
@@ -103,6 +104,13 @@
     membersSearch: $("#members-search"),
     membersList: $("#members-list"),
     profileContent: $("#profile-content"),
+    followListModal: $("#follow-list-modal"),
+    flmTitle: $("#flm-title"),
+    flmClose: $("#flm-close"),
+    flmTabs: $("#flm-tabs"),
+    flmFollowersCount: $("#flm-followers-count"),
+    flmFollowingCount: $("#flm-following-count"),
+    flmList: $("#flm-list"),
     dmNewForm: $("#dm-new-form"),
     dmNewHandle: $("#dm-new-handle"),
     dmThreadsList: $("#dm-threads-list"),
@@ -2325,10 +2333,64 @@
     }
   }
 
+  function renderFollowListModal() {
+    if (!el.followListModal || !state.activeProfileData) return;
+    const data = state.activeProfileData;
+    const p = data.profile || {};
+    const followers = Array.isArray(data.followersList) ? data.followersList : [];
+    const following = Array.isArray(data.followingList) ? data.followingList : (Array.isArray(data.followingProfiles) ? data.followingProfiles : []);
+    const mode = state.followModalMode === "following" ? "following" : "followers";
+
+    if (el.flmTitle) el.flmTitle.textContent = `@${p.handle}`;
+    if (el.flmFollowersCount) el.flmFollowersCount.textContent = String(followers.length);
+    if (el.flmFollowingCount) el.flmFollowingCount.textContent = String(following.length);
+    for (const b of $$("[data-flm-tab]", el.flmTabs)) {
+      b.classList.toggle("active", b.dataset.flmTab === mode);
+    }
+
+    const list = mode === "following" ? following : followers;
+    if (!list.length) {
+      el.flmList.innerHTML = `<p class="modal-note" style="padding:16px 0;">${mode === "following" ? "Not following anyone yet." : "No followers yet."}</p>`;
+      return;
+    }
+
+    const meKey = state.user.toLowerCase();
+    el.flmList.innerHTML = list.map((m) => {
+      const isSelf = (m.handle || "").toLowerCase() === meKey;
+      return `
+        <div class="follow-modal-row">
+          <a href="#/u/${encodeURIComponent(m.handle)}" class="post-avatar profile-link" style="width:36px;height:36px;font-size:0.78rem;" aria-label="${esc(m.displayName || m.handle)}">${avatarInner(m, m.handle)}</a>
+          <div class="follow-modal-info">
+            <a href="#/u/${encodeURIComponent(m.handle)}" class="follow-modal-name profile-link">${esc(m.displayName || m.handle)}</a>
+            <a href="#/u/${encodeURIComponent(m.handle)}" class="follow-modal-handle profile-link">@${esc(m.handle)}</a>
+          </div>
+          ${isSelf ? "" : `<button type="button" class="btn ${m.isFollowing ? "btn-secondary" : "btn-primary"} btn-sm" data-follow-handle="${esc(m.handle)}">${m.isFollowing ? "Following" : "Follow"}</button>`}
+        </div>
+      `;
+    }).join("");
+  }
+
+  function openFollowListModal(mode = "followers") {
+    if (!el.followListModal || !state.activeProfileData) return;
+    state.followModalMode = mode === "following" ? "following" : "followers";
+    renderFollowListModal();
+    el.followListModal.hidden = false;
+  }
+
   function renderProfile() {
     const data = state.activeProfileData;
     if (!data) return;
-    const { profile: p, projects = [], featuredProject = null, followingList = [] } = data;
+    const { profile: p, projects = [], featuredProject = null } = data;
+    const isSelf = typeof p.isSelf === "boolean"
+      ? p.isSelf
+      : (Boolean(state.user) && (p.handle || "").toLowerCase() === state.user.toLowerCase());
+    const projCount = Number.isFinite(Number(p.projectCount)) ? Number(p.projectCount) : projects.length;
+    const trackCount = Number.isFinite(Number(p.trackCount))
+      ? Number(p.trackCount)
+      : projects.reduce((sum, pr) => sum + (Number(pr.trackCount) || (pr.tracks || []).length || 0), 0);
+    const followerCount = Number.isFinite(Number(p.followerCount)) ? Number(p.followerCount) : 0;
+    const followingCount = Number.isFinite(Number(p.followingCount)) ? Number(p.followingCount) : 0;
+
     const badges = [];
     if (p.location) {
       badges.push(`<span class="prof-badge"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0Z"/><circle cx="12" cy="10" r="3"/></svg>${esc(p.location)}</span>`);
@@ -2369,13 +2431,9 @@
       </div>`;
     }
 
-    const tabBody = state.profileTab === "following"
-      ? (followingList.length
-          ? `<section class="members-list">${followingList.map(memberRowHtml).join("")}</section>`
-          : `<div class="empty-state"><p class="empty-title">Not following anyone yet</p><p class="empty-desc">Browse the producer directory to follow pages you like.</p><a href="#/members" class="btn btn-secondary">Browse producers</a></div>`)
-      : (projects.length
-          ? `<section class="project-grid">${projects.map(projectCardHtml).join("")}</section>`
-          : `<div class="empty-state"><p class="empty-title">${p.isSelf ? "No projects yet" : "No public projects yet"}</p><p class="empty-desc">${p.isSelf ? "Create a project to start sharing .mp3 tracks." : `@${esc(p.handle)} hasn't published a public project yet.`}</p>${p.isSelf ? `<button type="button" class="btn btn-primary" data-prof-action="new-project">New project</button>` : ""}</div>`);
+    const projectsBody = projects.length
+      ? `<section class="project-grid">${projects.map(projectCardHtml).join("")}</section>`
+      : `<div class="empty-state"><p class="empty-title">${isSelf ? "No projects yet" : "No public projects yet"}</p><p class="empty-desc">${isSelf ? "Create a project to start sharing .mp3 tracks." : `@${esc(p.handle)} hasn't published a public project yet.`}</p>${isSelf ? `<button type="button" class="btn btn-primary" data-prof-action="new-project">New project</button>` : ""}</div>`;
 
     el.profileContent.innerHTML = `
       <section class="prof-hero">
@@ -2389,14 +2447,14 @@
           ${p.bio ? `<p class="prof-bio">${esc(p.bio)}</p>` : ""}
           ${linksHtml}
           <div class="prof-stats-bar">
-            <span><strong>${p.projectCount}</strong> ${p.projectCount === 1 ? "project" : "projects"}</span>
-            <span><strong>${p.trackCount}</strong> ${p.trackCount === 1 ? "track" : "tracks"}</span>
-            <span><strong>${p.followerCount}</strong> ${p.followerCount === 1 ? "follower" : "followers"}</span>
-            <button type="button" class="prof-stat-btn" data-prof-tab="following"><strong>${p.followingCount}</strong> following</button>
+            <span><strong>${projCount}</strong> ${projCount === 1 ? "project" : "projects"}</span>
+            <span><strong>${trackCount}</strong> ${trackCount === 1 ? "track" : "tracks"}</span>
+            <button type="button" class="prof-stat-btn" data-follow-modal="followers"><strong>${followerCount}</strong> ${followerCount === 1 ? "follower" : "followers"}</button>
+            <button type="button" class="prof-stat-btn" data-follow-modal="following"><strong>${followingCount}</strong> following</button>
           </div>
         </div>
         <div class="prof-hero-actions">
-          ${p.isSelf
+          ${isSelf
             ? `<button type="button" class="btn btn-primary btn-sm" data-prof-action="edit">Edit profile</button><button type="button" class="btn btn-secondary btn-sm" data-prof-action="settings">Account</button>`
             : `<button type="button" class="btn ${p.isFollowing ? "btn-secondary" : "btn-primary"} btn-sm" data-follow-handle="${esc(p.handle)}">${p.isFollowing ? "Following" : "Follow"}</button><a href="#/dm/${encodeURIComponent(p.handle)}" class="btn btn-secondary btn-sm">Message</a>`}
           <button type="button" class="btn btn-secondary btn-sm" data-prof-action="share">Copy link</button>
@@ -2405,13 +2463,16 @@
 
       ${pinnedHtml}
 
-      <nav class="prof-tabs" role="tablist" aria-label="Profile sections">
-        <button type="button" class="prof-tab${state.profileTab === "projects" ? " active" : ""}" data-prof-tab="projects">Projects (${projects.length})</button>
-        <button type="button" class="prof-tab${state.profileTab === "following" ? " active" : ""}" data-prof-tab="following">Following (${followingList.length})</button>
-      </nav>
+      <div class="section-head" style="margin-top:26px;">
+        <h2 class="section-title">Projects (${projects.length})</h2>
+      </div>
 
-      <div class="prof-tab-body">${tabBody}</div>
+      <div class="prof-tab-body">${projectsBody}</div>
     `;
+
+    if (el.followListModal && !el.followListModal.hidden) {
+      renderFollowListModal();
+    }
   }
 
   // Edit Profile Modal
@@ -2592,6 +2653,11 @@
       if (res && state.activeProfileHandle) loadProfile(state.activeProfileHandle);
       return;
     }
+    const fm = e.target.closest("[data-follow-modal]");
+    if (fm) {
+      openFollowListModal(fm.dataset.followModal);
+      return;
+    }
     const tab = e.target.closest("[data-prof-tab]");
     if (tab) {
       state.profileTab = tab.dataset.profTab;
@@ -2614,6 +2680,30 @@
     if (pinned) { navigate(`#/p/${pinned.dataset.openPid}`); return; }
     const card = e.target.closest(".project-card");
     if (card) navigate(`#/p/${card.dataset.pid}`);
+  });
+
+  el.flmClose?.addEventListener("click", () => { el.followListModal.hidden = true; });
+  el.followListModal?.addEventListener("click", (e) => {
+    if (e.target === el.followListModal) el.followListModal.hidden = true;
+  });
+  el.flmTabs?.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-flm-tab]");
+    if (!b) return;
+    state.followModalMode = b.dataset.flmTab === "following" ? "following" : "followers";
+    renderFollowListModal();
+  });
+  el.flmList?.addEventListener("click", async (e) => {
+    const fb = e.target.closest("[data-follow-handle]");
+    if (fb) {
+      e.stopPropagation();
+      const target = fb.dataset.followHandle;
+      const res = await toggleFollow(target);
+      if (res && state.activeProfileHandle) loadProfile(state.activeProfileHandle);
+      return;
+    }
+    if (e.target.closest(".profile-link")) {
+      el.followListModal.hidden = true;
+    }
   });
 
   el.profileContent.addEventListener("keydown", (e) => {
@@ -3375,6 +3465,7 @@
       el.authModal.hidden = true;
       el.acctModal.hidden = true;
       el.editProfileModal.hidden = true;
+      if (el.followListModal) el.followListModal.hidden = true;
       if (el.notifModal) el.notifModal.hidden = true;
       return;
     }
