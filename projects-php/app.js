@@ -702,33 +702,38 @@
     }
 
     const playBtnHtml = hasPlayable
-      ? `<button type="button" class="feed-play-btn thumb-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
+      ? `<button type="button" class="feed-play-btn thumb-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
       : "";
 
-    const subLine = (p.description || "").trim() || (leadTrack?.title && leadTrack.title !== p.title ? leadTrack.title : "");
+    const descText = (p.description || "").trim();
+    const fallbackSub = leadTrack
+      ? [leadTrack.title, leadTrack.bpm ? `${leadTrack.bpm} BPM` : "", leadTrack.key || ""].filter(Boolean).join(" · ")
+      : "";
+    const subLine = descText || fallbackSub;
 
     el.potdSlot.hidden = false;
-    el.potdSlot.innerHTML = `<div class="potd-card" data-open-pid="${esc(p.id)}" role="button" tabindex="0">
-      <div class="potd-thumb">
-        ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title.slice(0, 1))}</span>`}
-        ${playBtnHtml}
-      </div>
-      <div class="potd-main">
-        <span class="potd-kicker">Project of the day · ${esc(dateLabel)}</span>
-        <h2 class="potd-title">${esc(p.title)}</h2>
-        ${subLine ? `<p class="potd-sub">${esc(subLine)}</p>` : ""}
-        <div class="potd-meta">
-          <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">@${esc(ownerHandle)}</a>
-          ${p.trackCount > 1 ? `<span>${p.trackCount} tracks</span>` : ""}
-          ${p.totalDuration ? `<span>${fmtTime(p.totalDuration)}</span>` : ""}
-          ${p.commentCount ? `<span>${p.commentCount} feedback</span>` : ""}
+    el.potdSlot.innerHTML = `
+      <span class="potd-kicker">Project of the day · ${esc(dateLabel)}</span>
+      <div class="potd-card" data-open-pid="${esc(p.id)}" role="button" tabindex="0">
+        <div class="potd-thumb">
+          ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title.slice(0, 1))}</span>`}
+          ${playBtnHtml}
+        </div>
+        <div class="potd-main">
+          <h2 class="potd-title">${esc(p.title)}</h2>
+          ${subLine ? `<p class="potd-sub">${esc(subLine)}</p>` : ""}
+          <div class="potd-foot">
+            <div class="potd-meta">
+              <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link potd-handle">@${esc(ownerHandle)}</a>
+              ${p.trackCount > 1 ? `<span>${p.trackCount} tracks</span>` : ""}
+              ${p.totalDuration ? `<span>${fmtTime(p.totalDuration)}</span>` : ""}
+              ${p.commentCount ? `<span>${p.commentCount} feedback</span>` : ""}
+            </div>
+            ${waveHtml}
+          </div>
         </div>
       </div>
-      <div class="potd-end">
-        ${waveHtml}
-        <span class="btn btn-secondary btn-sm">Open</span>
-      </div>
-    </div>`;
+    `;
   }
 
   function shelfCardHtml(p) {
