@@ -25,7 +25,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Montserrat:wght@200;300;400&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20270101m" />
+  <link rel="stylesheet" href="/styles.css?v=20270101n" />
 </head>
 <body>
   <canvas id="ambient-shader" class="ambient-shader" aria-hidden="true"></canvas>
@@ -223,80 +223,183 @@
     <section id="mod-content" class="mod-shell reveal" aria-live="polite"></section>
   </main>
 
-  <!-- Create / Edit Project Modal -->
+  <!-- Current-Tab Project Upload Page (#/new) -->
+  <main class="container" id="view-upload" hidden>
+    <div class="back-row">
+      <a href="#/" class="text-link">All projects</a>
+    </div>
+
+    <section class="upload-page-head reveal">
+      <div class="gallery-title-wrap">
+        <h1 class="page-title">Upload project</h1>
+        <p class="page-subtitle">Drop one or more .mp3 tracks, drag to arrange the tracklist, and publish.</p>
+      </div>
+    </section>
+
+    <form id="upload-project-form" class="upload-grid reveal">
+      <section class="upload-col-tracks">
+        <div class="field">
+          <div class="field-label-row">
+            <label class="field-label" for="up-audio-input">Audio tracks <span class="optional">(.mp3 · bulk supported · max 25 MB each)</span></label>
+            <span class="mono-small" id="up-queue-summary"></span>
+          </div>
+          <div class="dropzone upload-dropzone" id="up-audio-zone" tabindex="0" role="button" aria-label="Drop .mp3 files here or click to browse">
+            <input type="file" id="up-audio-input" accept=".mp3,audio/mpeg" multiple hidden />
+            <div class="dz-empty">
+              <strong>Drop .mp3 tracks here or click to browse</strong>
+              <span class="dz-sub">Select multiple files at once — drag rows below to set track order</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="up-queue-wrap" class="up-queue-wrap" hidden>
+          <div class="up-queue-head">
+            <span class="field-label">Tracklist order</span>
+            <button type="button" class="text-btn" id="up-clear-tracks">Clear all</button>
+          </div>
+          <div id="up-track-list" class="up-track-list" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <aside class="upload-col-meta">
+        <div class="upload-meta-card">
+          <div class="field">
+            <label class="field-label" for="up-name">Project title</label>
+            <input type="text" id="up-name" class="input" placeholder="Project or EP title" maxlength="100" required />
+          </div>
+
+          <div class="two-col">
+            <div class="field">
+              <label class="field-label" for="up-artist">Artist / Producer</label>
+              <input type="text" id="up-artist" class="input" placeholder="Artist name" maxlength="60" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="up-vis">Visibility</label>
+              <select id="up-vis" class="input">
+                <option value="private">Private (only you)</option>
+                <option value="unlisted">Unlisted (anyone with link)</option>
+                <option value="public" selected>Public (listed in feed)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label">Cover artwork <span class="optional">(JPG/PNG/WebP/GIF · max 5 MB)</span></label>
+            <div class="dropzone" id="up-cover-zone" tabindex="0" role="button" aria-label="Drop cover image or click to browse">
+              <input type="file" id="up-cover-input" accept=".jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp,image/gif" hidden />
+              <div id="up-cover-empty" class="dz-empty">Drop cover art or click to browse</div>
+              <div class="upload-progress" id="up-cover-progress" hidden>
+                <div class="upload-progress-meta"><span class="up-label">Uploading…</span><span class="mono-small up-pct">0%</span></div>
+                <div class="upload-progress-track"><div class="upload-progress-fill"></div></div>
+              </div>
+              <div id="up-cover-filled" class="dz-filled" hidden>
+                <img id="up-cover-preview" alt="Cover preview" class="dz-cover-img" />
+                <div class="dz-row">
+                  <span id="up-cover-name" class="mono-small"></span>
+                  <button type="button" class="text-btn" id="up-cover-remove">Remove</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="up-contributors">Tag contributors <span class="optional">(handle or handle (Role))</span></label>
+            <input type="text" id="up-contributors" class="input" placeholder="handle (Role), handle (Role)" maxlength="320" />
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="up-desc">Description <span class="optional">(optional)</span></label>
+            <textarea id="up-desc" class="textarea" rows="3" placeholder="Short note about this release" maxlength="2000"></textarea>
+          </div>
+
+          <label class="check-row">
+            <input type="checkbox" id="up-dl" checked />
+            <span>Allow listeners to download <code>.mp3</code> tracks</span>
+          </label>
+
+          <div class="field">
+            <div class="field-label-row">
+              <span class="field-label">External links <span class="optional">(WAV stems, Drive, Dropbox…)</span></span>
+              <button type="button" class="text-btn" id="up-add-link">+ Add link</button>
+            </div>
+            <div id="up-links-list" class="links-stack"></div>
+          </div>
+
+          <p class="field-error" id="up-error" hidden></p>
+
+          <div class="modal-footer">
+            <a href="#/" class="btn btn-secondary" id="up-cancel">Cancel</a>
+            <button type="submit" class="btn btn-primary" id="up-submit">Create project</button>
+          </div>
+        </div>
+      </aside>
+    </form>
+  </main>
+
+  <!-- Edit Project Modal (window preserved & improved for editing) -->
   <div class="modal-backdrop" id="project-modal" hidden>
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pm-title">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="pm-title">
       <div class="modal-header">
-        <h2 class="modal-title" id="pm-title">New project</h2>
+        <h2 class="modal-title" id="pm-title">Edit project</h2>
         <button type="button" class="icon-btn" id="pm-close" aria-label="Close">×</button>
       </div>
       <form id="project-form" class="modal-form">
-        <div class="field">
-          <label class="field-label" for="pm-name">Title</label>
-          <input type="text" id="pm-name" class="input" placeholder="Project title" maxlength="100" required />
-        </div>
-        <div class="field" id="pm-audio-field">
-          <label class="field-label">Audio track <span class="optional">(.mp3 · optional · max 25 MB)</span></label>
-          <div class="dropzone" id="pm-audio-zone">
-            <input type="file" id="pm-audio-input" accept=".mp3,audio/mpeg" hidden />
-            <div id="pm-audio-empty" class="dz-empty">Drop .mp3 file or click to browse</div>
-            <div class="upload-progress" id="pm-audio-progress" hidden>
-              <div class="upload-progress-meta"><span class="up-label">Uploading…</span><span class="mono-small up-pct">0%</span></div>
-              <div class="upload-progress-track"><div class="upload-progress-fill"></div></div>
-            </div>
-            <div id="pm-audio-filled" class="dz-filled" hidden>
-              <div class="dz-row">
-                <span id="pm-audio-name" class="mono-small"></span>
-                <button type="button" class="text-btn" id="pm-audio-remove">Remove</button>
+        <div class="edit-proj-top">
+          <div class="field edit-cover-col">
+            <label class="field-label">Cover art <span class="optional">(max 5 MB)</span></label>
+            <div class="dropzone edit-cover-zone" id="pm-cover-zone" tabindex="0" role="button" aria-label="Drop cover art or click to browse">
+              <input type="file" id="pm-cover-input" accept=".jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp,image/gif" hidden />
+              <div id="pm-cover-empty" class="dz-empty">Drop image or click</div>
+              <div class="upload-progress" id="pm-cover-progress" hidden>
+                <div class="upload-progress-meta"><span class="up-label">Uploading…</span><span class="mono-small up-pct">0%</span></div>
+                <div class="upload-progress-track"><div class="upload-progress-fill"></div></div>
               </div>
-              <audio id="pm-audio-preview" controls preload="metadata" class="dz-audio"></audio>
+              <div id="pm-cover-filled" class="dz-filled" hidden>
+                <img id="pm-cover-preview" alt="Cover preview" class="dz-cover-img edit-cover-img" />
+                <div class="dz-row">
+                  <span id="pm-cover-name" class="mono-small"></span>
+                  <button type="button" class="text-btn" id="pm-cover-remove">Remove</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="edit-meta-col">
+            <div class="field">
+              <label class="field-label" for="pm-name">Title</label>
+              <input type="text" id="pm-name" class="input" placeholder="Project title" maxlength="100" required />
+            </div>
+            <div class="two-col">
+              <div class="field">
+                <label class="field-label" for="pm-artist">Artist / Producer</label>
+                <input type="text" id="pm-artist" class="input" placeholder="Artist name" maxlength="60" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="pm-vis">Visibility</label>
+                <select id="pm-vis" class="input">
+                  <option value="private">Private (only you)</option>
+                  <option value="unlisted">Unlisted (anyone with link)</option>
+                  <option value="public">Public (listed in feed)</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="pm-contributors">Contributors <span class="optional">(handle or handle (Role))</span></label>
+              <input type="text" id="pm-contributors" class="input" placeholder="handle (Role), handle (Role)" maxlength="320" />
             </div>
           </div>
         </div>
-        <div class="two-col">
-          <div class="field">
-            <label class="field-label" for="pm-artist">Artist / Producer</label>
-            <input type="text" id="pm-artist" class="input" placeholder="Artist name" maxlength="60" />
-          </div>
-          <div class="field">
-            <label class="field-label" for="pm-vis">Visibility</label>
-            <select id="pm-vis" class="input">
-              <option value="private">Private (only you)</option>
-              <option value="unlisted">Unlisted (anyone with link)</option>
-              <option value="public">Public (listed in feed)</option>
-            </select>
-          </div>
-        </div>
-        <div class="field">
-          <label class="field-label" for="pm-contributors">Tag contributors <span class="optional">(handle or handle (Role), comma-separated)</span></label>
-          <input type="text" id="pm-contributors" class="input" placeholder="handle (Role), handle (Role)" maxlength="320" />
-        </div>
+
         <div class="field">
           <label class="field-label" for="pm-desc">Description <span class="optional">(optional)</span></label>
           <textarea id="pm-desc" class="textarea" rows="3" placeholder="Short note about this mix or release" maxlength="2000"></textarea>
         </div>
-        <div class="field">
-          <label class="field-label">Cover image <span class="optional">(JPG/PNG/WebP/GIF, max 5 MB)</span></label>
-          <div class="dropzone" id="pm-cover-zone">
-            <input type="file" id="pm-cover-input" accept=".jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp,image/gif" hidden />
-            <div id="pm-cover-empty" class="dz-empty">Drop cover art or click to browse</div>
-            <div class="upload-progress" id="pm-cover-progress" hidden>
-              <div class="upload-progress-meta"><span class="up-label">Uploading…</span><span class="mono-small up-pct">0%</span></div>
-              <div class="upload-progress-track"><div class="upload-progress-fill"></div></div>
-            </div>
-            <div id="pm-cover-filled" class="dz-filled" hidden>
-              <img id="pm-cover-preview" alt="Cover preview" class="dz-cover-img" />
-              <div class="dz-row">
-                <span id="pm-cover-name" class="mono-small"></span>
-                <button type="button" class="text-btn" id="pm-cover-remove">Remove</button>
-              </div>
-            </div>
-          </div>
-        </div>
+
         <label class="check-row">
           <input type="checkbox" id="pm-dl" checked />
           <span>Allow listeners to download <code>.mp3</code> tracks</span>
         </label>
+
         <div class="field" id="pm-links-field">
           <div class="field-label-row">
             <span class="field-label">External links <span class="optional">(WAV stems, Drive, Dropbox…)</span></span>
@@ -304,25 +407,50 @@
           </div>
           <div id="pm-links-list" class="links-stack"></div>
         </div>
+
         <p class="field-error" id="pm-error" hidden></p>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" id="pm-cancel">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="pm-submit">Create project</button>
+          <button type="submit" class="btn btn-primary" id="pm-submit">Save changes</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Add Track / Add Version Modal (.mp3 strictly) -->
+  <!-- Edit Track Modal (window improved for editing track metadata, notes & versions) -->
   <div class="modal-backdrop" id="track-modal" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tm-title">
       <div class="modal-header">
-        <h2 class="modal-title" id="tm-title">Add .mp3 track</h2>
+        <h2 class="modal-title" id="tm-title">Edit track</h2>
         <button type="button" class="icon-btn" id="tm-close" aria-label="Close">×</button>
       </div>
       <form id="track-form" class="modal-form">
-        <div class="field">
-          <label class="field-label">Audio file <span class="optional">(.mp3 only · max 25 MB)</span></label>
+        <div id="tm-meta-fields">
+          <div class="field">
+            <label class="field-label" for="tm-name">Track title</label>
+            <input type="text" id="tm-name" class="input" placeholder="Track title" maxlength="100" required />
+          </div>
+          <div class="two-col">
+            <div class="field">
+              <label class="field-label" for="tm-bpm">BPM</label>
+              <input type="text" id="tm-bpm" class="input" placeholder="92" maxlength="12" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="tm-key">Key</label>
+              <input type="text" id="tm-key" class="input" placeholder="F min" maxlength="16" />
+            </div>
+          </div>
+        </div>
+        <div class="field" id="tm-active-ver-field" hidden>
+          <label class="field-label" for="tm-active-ver">Default mix version</label>
+          <select id="tm-active-ver" class="input"></select>
+        </div>
+        <div class="field" id="tm-notes-field">
+          <label class="field-label" for="tm-notes">Liner notes <span class="optional">(optional)</span></label>
+          <textarea id="tm-notes" class="textarea" rows="3" placeholder="Arrangement notes, chord changes, lyrics…" maxlength="4000"></textarea>
+        </div>
+        <div class="field" id="tm-audio-field" hidden>
+          <label class="field-label">Upload mix version <span class="optional">(.mp3 · optional · max 25 MB)</span></label>
           <div class="dropzone" id="tm-audio-zone">
             <input type="file" id="tm-audio-input" accept=".mp3,audio/mpeg" hidden />
             <div id="tm-audio-empty" class="dz-empty">Drop .mp3 file or click to browse</div>
@@ -339,30 +467,14 @@
             </div>
           </div>
         </div>
-        <div id="tm-meta-fields">
-          <div class="field">
-            <label class="field-label" for="tm-name">Track title</label>
-            <input type="text" id="tm-name" class="input" placeholder="Track title" maxlength="100" />
-          </div>
-          <div class="two-col">
-            <div class="field">
-              <label class="field-label" for="tm-bpm">BPM</label>
-              <input type="text" id="tm-bpm" class="input" placeholder="92" maxlength="12" />
-            </div>
-            <div class="field">
-              <label class="field-label" for="tm-key">Key</label>
-              <input type="text" id="tm-key" class="input" placeholder="F min" maxlength="16" />
-            </div>
-          </div>
-        </div>
-        <div class="field">
+        <div class="field" id="tm-ver-label-field" hidden>
           <label class="field-label" for="tm-ver-label">Version label</label>
           <input type="text" id="tm-ver-label" class="input" placeholder="v1 · Initial bounce" maxlength="60" />
         </div>
         <p class="field-error" id="tm-error" hidden></p>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" id="tm-cancel">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="tm-submit">Save track</button>
+          <button type="submit" class="btn btn-primary" id="tm-submit">Save changes</button>
         </div>
       </form>
     </div>
@@ -767,6 +879,6 @@
 
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
-  <script src="/app.js?v=20270101m"></script>
+  <script src="/app.js?v=20270101n"></script>
 </body>
 </html>

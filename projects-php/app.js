@@ -36,12 +36,19 @@
     volume: (() => { const v = Number(load("ephoria_proj_vol", "1")); return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1; })(),
     muted: false,
     speed: 1,
-    // Project modal
+    // Upload page (#/new) & inline project upload
+    uploadQueue: [],
+    upCover: null,
+    projUploadOpen: false,
+    projUploadQueue: [],
+    verUploadOpen: false,
+    verUploadDraft: null,
+    verUploadLabel: "",
+    // Project modal (edit)
     editingProjectId: null,
     draftCover: null,
-    draftProjectAudio: null,
-    // Track modal
-    trackModalMode: "track", // "track" | "version"
+    // Track modal (edit)
+    trackModalMode: "edit", // "edit" | "version"
     targetTrackId: null,
     draftAudio: null,
     // Timestamp comment pin
@@ -113,9 +120,34 @@
     viewProfile: $("#view-profile"),
     viewDm: $("#view-dm"),
     viewMod: $("#view-mod"),
+    viewUpload: $("#view-upload"),
     modRolePill: $("#mod-role-pill"),
     modTabs: $("#mod-tabs"),
     modContent: $("#mod-content"),
+    upForm: $("#upload-project-form"),
+    upAudioZone: $("#up-audio-zone"),
+    upAudioInput: $("#up-audio-input"),
+    upQueueSummary: $("#up-queue-summary"),
+    upQueueWrap: $("#up-queue-wrap"),
+    upClearTracks: $("#up-clear-tracks"),
+    upTrackList: $("#up-track-list"),
+    upName: $("#up-name"),
+    upArtist: $("#up-artist"),
+    upVis: $("#up-vis"),
+    upCoverZone: $("#up-cover-zone"),
+    upCoverInput: $("#up-cover-input"),
+    upCoverEmpty: $("#up-cover-empty"),
+    upCoverFilled: $("#up-cover-filled"),
+    upCoverPreview: $("#up-cover-preview"),
+    upCoverName: $("#up-cover-name"),
+    upCoverRemove: $("#up-cover-remove"),
+    upContributors: $("#up-contributors"),
+    upDesc: $("#up-desc"),
+    upDl: $("#up-dl"),
+    upLinksList: $("#up-links-list"),
+    upAddLink: $("#up-add-link"),
+    upError: $("#up-error"),
+    upSubmit: $("#up-submit"),
     galleryTabs: $("#gallery-tabs"),
     feedSort: $("#feed-sort"),
     feedLayoutTabs: $("#feed-layout-tabs"),
@@ -142,7 +174,7 @@
     dmMessagesList: $("#dm-messages-list"),
     dmComposeForm: $("#dm-compose-form"),
     dmInput: $("#dm-input"),
-    // Project modal
+    // Project modal (edit project)
     projectModal: $("#project-modal"),
     pmTitle: $("#pm-title"),
     pmClose: $("#pm-close"),
@@ -154,14 +186,6 @@
     pmContributors: $("#pm-contributors"),
     pmDesc: $("#pm-desc"),
     pmDl: $("#pm-dl"),
-    pmAudioField: $("#pm-audio-field"),
-    pmAudioZone: $("#pm-audio-zone"),
-    pmAudioInput: $("#pm-audio-input"),
-    pmAudioEmpty: $("#pm-audio-empty"),
-    pmAudioFilled: $("#pm-audio-filled"),
-    pmAudioName: $("#pm-audio-name"),
-    pmAudioRemove: $("#pm-audio-remove"),
-    pmAudioPreview: $("#pm-audio-preview"),
     pmCoverZone: $("#pm-cover-zone"),
     pmCoverInput: $("#pm-cover-input"),
     pmCoverEmpty: $("#pm-cover-empty"),
@@ -174,12 +198,13 @@
     pmAddLink: $("#pm-add-link"),
     pmError: $("#pm-error"),
     pmSubmit: $("#pm-submit"),
-    // Track modal
+    // Track modal (edit track)
     trackModal: $("#track-modal"),
     tmTitle: $("#tm-title"),
     tmClose: $("#tm-close"),
     tmCancel: $("#tm-cancel"),
     tmForm: $("#track-form"),
+    tmAudioField: $("#tm-audio-field"),
     tmAudioZone: $("#tm-audio-zone"),
     tmAudioInput: $("#tm-audio-input"),
     tmAudioEmpty: $("#tm-audio-empty"),
@@ -191,6 +216,11 @@
     tmName: $("#tm-name"),
     tmBpm: $("#tm-bpm"),
     tmKey: $("#tm-key"),
+    tmActiveVerField: $("#tm-active-ver-field"),
+    tmActiveVer: $("#tm-active-ver"),
+    tmNotesField: $("#tm-notes-field"),
+    tmNotes: $("#tm-notes"),
+    tmVerLabelField: $("#tm-ver-label-field"),
     tmVerLabel: $("#tm-ver-label"),
     tmError: $("#tm-error"),
     tmSubmit: $("#tm-submit"),
@@ -522,6 +552,7 @@
     el.viewProfile.hidden = name !== "profile";
     if (el.viewDm) el.viewDm.hidden = name !== "dm";
     if (el.viewMod) el.viewMod.hidden = name !== "mod";
+    if (el.viewUpload) el.viewUpload.hidden = name !== "upload";
     el.navMembersLink?.classList.toggle("active", name === "members" || name === "profile");
     el.navDmLink?.classList.toggle("active", name === "dm");
     el.navModLink?.classList.toggle("active", name === "mod");
@@ -570,6 +601,11 @@
       let peer = dmMatch[1] || "";
       try { peer = decodeURIComponent(peer); } catch {}
       openDmView(peer || null);
+    } else if (h === "#/new" || h.startsWith("#/new?")) {
+      setActiveView("upload");
+      state.activeProject = null;
+      state.activeTrackId = null;
+      openUploadView();
     } else if (h === "#/mod" || h.startsWith("#/mod?")) {
       setActiveView("mod");
       state.activeProject = null;
@@ -1020,6 +1056,11 @@
 
   // Project Listening Page ([untitled])
   async function loadProject(id, key = "") {
+    state.projUploadOpen = false;
+    state.projUploadQueue = [];
+    state.verUploadOpen = false;
+    state.verUploadDraft = null;
+    state.verUploadLabel = "";
     try {
       const q = new URLSearchParams({ user: state.user });
       if (key) q.set("key", key);
@@ -1158,6 +1199,35 @@
     };
     const pinsHtml = ver && dur > 0 ? buildWavePins(tr, dur) : "";
 
+    const deckVerHtml = isOwner && state.verUploadOpen && tr
+      ? `<div class="deck-ver-upload" id="deck-ver-upload">
+           <div class="proj-inline-head">
+             <span class="field-label">Upload new mix version for ${esc(tr.title)} <span class="optional">(.mp3 · max 25 MB)</span></span>
+             <button type="button" class="icon-btn" id="deck-ver-close" aria-label="Close">×</button>
+           </div>
+           <div class="dropzone" id="deck-ver-zone" tabindex="0" role="button" aria-label="Drop .mp3 file or click to browse">
+             <input type="file" id="deck-ver-input" accept=".mp3,audio/mpeg" hidden />
+             <div id="deck-ver-empty" class="dz-empty"${state.verUploadDraft ? " hidden" : ""}>Drop .mp3 mix version or click to browse</div>
+             <div class="upload-progress" id="deck-ver-progress" hidden>
+               <div class="upload-progress-meta"><span class="up-label">Uploading…</span><span class="mono-small up-pct">0%</span></div>
+               <div class="upload-progress-track"><div class="upload-progress-fill"></div></div>
+             </div>
+             <div id="deck-ver-filled" class="dz-filled"${state.verUploadDraft ? "" : " hidden"}>
+               <div class="dz-row">
+                 <span id="deck-ver-name" class="mono-small">${esc(state.verUploadDraft?.originalName || "")}</span>
+                 <button type="button" class="text-btn" id="deck-ver-remove">Remove</button>
+               </div>
+             </div>
+           </div>
+           <div class="deck-ver-form-row">
+             <input type="text" id="deck-ver-label" class="input" placeholder="v${(tr.versions || []).length + 1} · Mix update" value="${esc(state.verUploadLabel || `v${(tr.versions || []).length + 1} · Mix update`)}" maxlength="60" />
+             <button type="button" class="btn btn-secondary btn-sm" id="deck-ver-cancel">Cancel</button>
+             <button type="button" class="btn btn-primary btn-sm" id="deck-ver-save"${state.verUploadDraft ? "" : " disabled"}>Save version</button>
+           </div>
+           <p class="field-error" id="deck-ver-error" hidden></p>
+         </div>`
+      : "";
+
     const deckHtml = tr && ver
       ? `<section class="player-deck">
            <div class="deck-top">
@@ -1177,9 +1247,11 @@
                  const voted = meKey && votes.includes(meKey);
                  return `<button type="button" class="ver-pill${voted ? " active" : ""}" data-action="vote-ver" data-vid="${esc(ver.id)}" title="Vote for this mix">▲ ${votes.length}</button>`;
                })()}
-               ${isOwner ? `<button type="button" class="ver-pill" data-action="add-ver">+ Version</button>` : ""}
+               ${isOwner ? `<button type="button" class="ver-pill${state.verUploadOpen ? " active" : ""}" data-action="add-ver">${state.verUploadOpen ? "Close upload" : "+ Version"}</button>` : ""}
              </div>
            </div>
+
+           ${deckVerHtml}
 
            <div class="wave-stage">
              <div class="wave-wrap" id="main-wave" role="slider" aria-label="Seek waveform">
@@ -1218,25 +1290,55 @@
              </div>
            </div>
          </section>`
-      : `<div class="empty-state"><p class="empty-title">No tracks yet</p><p class="empty-desc">Upload your first .mp3 demo to start sequencing this project.</p>${isOwner ? `<button type="button" class="btn btn-primary" data-action="add-track">Add .mp3 track</button>` : ""}</div>`;
+      : `<div class="empty-state" id="proj-empty-tracks"><p class="empty-title">No tracks yet</p><p class="empty-desc">Drop .mp3 files here or click below to upload in bulk.</p>${isOwner ? `<button type="button" class="btn btn-primary" data-action="add-track">${state.projUploadOpen ? "Hide uploader" : "+ Add .mp3 tracks"}</button>` : ""}</div>`;
 
+    const canReorderTracks = isOwner && (p.tracks || []).length > 1;
     const tracksHtml = (p.tracks || [])
       .map((t, idx) => {
         const av = activeVersion(t);
         const isActive = tr && t.id === tr.id;
-        return `<div class="track-row${isActive ? " active" : ""}" data-tid="${esc(t.id)}">
+        return `<div class="track-row${isActive ? " active" : ""}${canReorderTracks ? " has-drag" : ""}" data-tid="${esc(t.id)}"${canReorderTracks ? ` draggable="true"` : ""}>
+          ${canReorderTracks ? `<button type="button" class="track-drag-handle" title="Drag to reorder (or Alt+Up/Down)" aria-label="Drag track ${idx + 1} to reorder">⋮⋮</button>` : ""}
           <div class="track-num">${isActive && state.isPlaying && samePlaying ? "❚❚" : idx + 1}</div>
           <div class="track-info">
             <span class="track-name">${esc(t.title)}</span>
             <span class="track-sub">${[t.bpm ? `${t.bpm} BPM` : "", t.key || "", (t.versions || []).length > 1 ? `${t.versions.length} versions` : "", (t.comments || []).length ? `${t.comments.length} note${t.comments.length === 1 ? "" : "s"}` : ""].filter(Boolean).map(esc).join(" · ") || "—"}</span>
           </div>
           <div class="track-right">
-            ${isOwner ? `<button type="button" class="text-btn" data-action="move-up" data-tid="${esc(t.id)}" ${idx === 0 ? "disabled" : ""} aria-label="Move up">Up</button><button type="button" class="text-btn" data-action="move-down" data-tid="${esc(t.id)}" ${idx === p.tracks.length - 1 ? "disabled" : ""} aria-label="Move down">Down</button><button type="button" class="icon-btn" data-action="del-track" data-tid="${esc(t.id)}" aria-label="Delete track">×</button>` : ""}
+            ${isOwner ? `<button type="button" class="text-btn" data-action="edit-track" data-tid="${esc(t.id)}">Edit</button><button type="button" class="icon-btn" data-action="del-track" data-tid="${esc(t.id)}" aria-label="Delete track">×</button>` : ""}
             <span class="track-dur">${fmtTime(av?.duration || 0)}</span>
           </div>
         </div>`;
       })
       .join("");
+
+    const inlineProjUploadHtml = isOwner && (state.projUploadOpen || state.projUploadQueue.length)
+      ? `<section class="proj-inline-upload" id="proj-inline-upload">
+           <div class="proj-inline-head">
+             <span class="field-label">Bulk upload .mp3 tracks <span class="optional">(max 25 MB each · drag rows to order)</span></span>
+             <button type="button" class="icon-btn" id="proj-up-close" aria-label="Close uploader">×</button>
+           </div>
+           <div class="dropzone upload-dropzone" id="proj-audio-zone" tabindex="0" role="button" aria-label="Drop .mp3 tracks or click to browse">
+             <input type="file" id="proj-audio-input" accept=".mp3,audio/mpeg" multiple hidden />
+             <div class="dz-empty">
+               <strong>Drop .mp3 files here or click to browse</strong>
+               <span class="dz-sub">Queue multiple tracks at once and drag to arrange order</span>
+             </div>
+           </div>
+           <div id="proj-up-wrap" class="up-queue-wrap"${state.projUploadQueue.length ? "" : " hidden"}>
+             <div class="up-queue-head">
+               <span class="mono-small" id="proj-up-summary"></span>
+               <button type="button" class="text-btn" id="proj-up-clear">Clear queue</button>
+             </div>
+             <div id="proj-up-list" class="up-track-list" aria-live="polite"></div>
+           </div>
+           <p class="field-error" id="proj-up-error" hidden></p>
+           <div class="proj-inline-foot"${state.projUploadQueue.length ? "" : " hidden"} id="proj-up-foot">
+             <button type="button" class="btn btn-secondary btn-sm" id="proj-up-cancel">Cancel</button>
+             <button type="button" class="btn btn-primary btn-sm" id="proj-up-submit">Add tracks</button>
+           </div>
+         </section>`
+      : "";
 
     const linksHtml = (p.links || []).length
       ? `<div class="links-row">${p.links.map((l) => `<a class="ext-pill" href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.label || l.platform)}</a>`).join("")}</div>`
@@ -1366,7 +1468,7 @@
               const hasReposted = meKey && reposts.some((r) => String(r.handle || "").toLowerCase() === meKey);
               return `<button type="button" class="btn ${hasReposted ? "btn-primary" : "btn-secondary"}" data-action="repost-proj">${hasReposted ? "Reposted" : "Repost"}${reposts.length ? ` (${reposts.length})` : ""}</button>`;
             })() : ""}
-            ${isOwner ? `<button type="button" class="btn btn-primary" data-action="add-track">+ .mp3 track</button>` : ""}
+            ${isOwner ? `<button type="button" class="btn btn-primary" data-action="add-track">${state.projUploadOpen ? "Hide uploader" : "+ Add tracks"}</button>` : ""}
             ${isOwner ? `<button type="button" class="btn btn-secondary" data-action="edit-proj">Edit</button>` : ""}
             ${isOwner ? `<button type="button" class="btn btn-secondary" data-action="del-proj">Delete</button>` : ""}
             ${!isOwner && state.account ? `<button type="button" class="btn btn-secondary" data-action="report-proj">Report</button>` : ""}
@@ -1377,10 +1479,285 @@
 
       ${deckHtml}
 
-      ${(p.tracks.length > 1 || (isOwner && p.tracks.length)) ? `<div class="section-head"><h2 class="section-title">Tracklist</h2></div><div class="tracklist">${tracksHtml}</div>` : ""}
+      ${inlineProjUploadHtml}
+
+      ${(p.tracks.length > 1 || (isOwner && p.tracks.length)) ? `<div class="section-head"><h2 class="section-title">Tracklist</h2>${canReorderTracks ? `<span class="mono-small">Drag ⋮⋮ to reorder</span>` : ""}</div><div class="tracklist" id="proj-tracklist">${tracksHtml}</div>` : ""}
 
       ${notesAndComments}
     `;
+
+    // Wire dynamic inline track uploader & tracklist drag-reorder
+    if (isOwner) {
+      const renderProjQueue = () => {
+        const listEl = $("#proj-up-list");
+        const wrapEl = $("#proj-up-wrap");
+        const sumEl = $("#proj-up-summary");
+        const subBtn = $("#proj-up-submit");
+        const footEl = $("#proj-up-foot");
+        if (footEl) footEl.hidden = state.projUploadQueue.length === 0;
+        renderTrackQueueDOM(listEl, wrapEl, sumEl, state.projUploadQueue, subBtn, (q) => {
+          const n = q.filter((x) => x.status === "ready").length;
+          return n ? `Add ${n} ${n === 1 ? "track" : "tracks"}` : "Add tracks";
+        });
+      };
+
+      const handleProjAudioFiles = (files) => {
+        if (!files?.length) return;
+        state.projUploadOpen = true;
+        const rejected = [];
+        const added = [];
+        for (const f of files) {
+          const ext = f.name.includes(".") ? f.name.slice(f.name.lastIndexOf(".")).toLowerCase() : "";
+          if (ext !== ".mp3") {
+            rejected.push(`${f.name} (not .mp3)`);
+            continue;
+          }
+          if (f.size > MAX_MP3) {
+            rejected.push(`${f.name} (> 25 MB)`);
+            continue;
+          }
+          const item = makeQueueItem(f, state.projUploadQueue.length + added.length);
+          state.projUploadQueue.push(item);
+          added.push(item);
+        }
+        if (!$("#proj-inline-upload")) {
+          renderProject();
+        } else {
+          renderProjQueue();
+        }
+        const errEl = $("#proj-up-error");
+        if (rejected.length && errEl) {
+          errEl.hidden = false;
+          errEl.textContent = `Skipped: ${rejected.join(", ")}. Only .mp3 files up to 25 MB are supported.`;
+        }
+        if (added.length) {
+          processAudioQueue(
+            state.projUploadQueue,
+            $("#proj-up-list"),
+            $("#proj-up-summary"),
+            $("#proj-up-submit"),
+            (q) => {
+              const n = q.filter((x) => x.status === "ready").length;
+              return n ? `Add ${n} ${n === 1 ? "track" : "tracks"}` : "Add tracks";
+            }
+          );
+        }
+      };
+
+      if ($("#proj-inline-upload")) {
+        renderProjQueue();
+        const zone = $("#proj-audio-zone");
+        const inp = $("#proj-audio-input");
+        zone?.addEventListener("click", (e) => { if (!e.target.closest("button")) inp?.click(); });
+        inp?.addEventListener("change", () => {
+          const files = [...(inp.files || [])];
+          inp.value = "";
+          handleProjAudioFiles(files);
+        });
+        bindDropzone(zone, handleProjAudioFiles, { onActivate: () => inp?.click() });
+        wireQueueInteractions($("#proj-up-list"), () => state.projUploadQueue, renderProjQueue, () => {
+          processAudioQueue(
+            state.projUploadQueue,
+            $("#proj-up-list"),
+            $("#proj-up-summary"),
+            $("#proj-up-submit"),
+            (q) => {
+              const n = q.filter((x) => x.status === "ready").length;
+              return n ? `Add ${n} ${n === 1 ? "track" : "tracks"}` : "Add tracks";
+            }
+          );
+        });
+        const closeProjUpload = () => {
+          state.projUploadOpen = false;
+          state.projUploadQueue = [];
+          renderProject();
+        };
+        $("#proj-up-close")?.addEventListener("click", closeProjUpload);
+        $("#proj-up-cancel")?.addEventListener("click", closeProjUpload);
+        $("#proj-up-clear")?.addEventListener("click", () => {
+          state.projUploadQueue = [];
+          renderProjQueue();
+        });
+        $("#proj-up-submit")?.addEventListener("click", async () => {
+          const errEl = $("#proj-up-error");
+          if (errEl) errEl.hidden = true;
+          const busy = state.projUploadQueue.some((x) => x.status === "uploading" || x.status === "queued");
+          if (busy) return;
+          if (state.projUploadQueue.some((x) => x.status === "error")) {
+            if (errEl) { errEl.hidden = false; errEl.textContent = "Retry or remove failed tracks first."; }
+            return;
+          }
+          const ready = state.projUploadQueue.filter((x) => x.status === "ready" && x.uploaded);
+          if (!ready.length) return;
+          const btn = $("#proj-up-submit");
+          if (btn) { btn.disabled = true; btn.textContent = `Adding ${ready.length}…`; }
+          try {
+            let latestProj = p;
+            let lastTrackId = null;
+            for (const item of ready) {
+              const res = await api(`/api/projects/${p.id}/tracks`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  user: state.user,
+                  title: item.title.trim() || cleanTrackTitleFromFile(item.file.name),
+                  bpm: item.bpm.trim(),
+                  key: item.key.trim(),
+                  versionLabel: item.versionLabel.trim() || "v1 · Initial mix",
+                  audio: item.uploaded,
+                }),
+              });
+              if (res?.project) latestProj = res.project;
+              if (res?.track) lastTrackId = res.track.id;
+            }
+            state.activeProject = latestProj;
+            if (!state.activeTrackId || p.tracks.length === 0) state.activeTrackId = lastTrackId || latestProj.tracks[0]?.id || null;
+            state.projUploadQueue = [];
+            state.projUploadOpen = false;
+            toast(`Added ${ready.length} ${ready.length === 1 ? "track" : "tracks"}`);
+            if (activeTrack()) loadTrackAudio(activeTrack(), false, 0);
+            renderProject();
+          } catch (err) {
+            if (errEl) { errEl.hidden = false; errEl.textContent = err.message; }
+            if (btn) { btn.disabled = false; btn.textContent = `Add ${ready.length} ${ready.length === 1 ? "track" : "tracks"}`; }
+          }
+        });
+      }
+
+      const commitTrackOrder = async (fromIdx, toIdx) => {
+        if (!p.tracks || fromIdx === toIdx) return;
+        const prevTracks = p.tracks.slice();
+        const [moved] = p.tracks.splice(fromIdx, 1);
+        if (!moved) return;
+        p.tracks.splice(toIdx, 0, moved);
+        renderProject();
+        try {
+          const res = await api(`/api/projects/${p.id}/tracks/reorder`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ user: state.user, order: p.tracks.map((t) => t.id) }),
+          });
+          state.activeProject = res.project;
+          preloadNextTrack();
+          toast("Track order saved");
+        } catch (err) {
+          p.tracks = prevTracks;
+          renderProject();
+          toast(err.message);
+        }
+      };
+
+      const tlEl = $("#proj-tracklist");
+      if (tlEl) {
+        bindDropzone(tlEl, handleProjAudioFiles);
+        if (canReorderTracks) {
+          bindSortableList(tlEl, ".track-row", ".track-drag-handle", commitTrackOrder);
+          tlEl.addEventListener("keydown", (e) => {
+            const handle = e.target.closest(".track-drag-handle");
+            if (!handle || !e.altKey) return;
+            if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+            e.preventDefault();
+            const row = handle.closest(".track-row");
+            const idx = p.tracks.findIndex((t) => t.id === row?.dataset.tid);
+            const nextIdx = e.key === "ArrowUp" ? idx - 1 : idx + 1;
+            if (idx >= 0 && nextIdx >= 0 && nextIdx < p.tracks.length) {
+              commitTrackOrder(idx, nextIdx);
+            }
+          });
+        }
+      }
+      bindDropzone($("#proj-empty-tracks"), handleProjAudioFiles);
+
+      // Inline + Version uploader inside Player Deck
+      if (state.verUploadOpen && $("#deck-ver-upload") && tr) {
+        const dvZone = $("#deck-ver-zone");
+        const dvInp = $("#deck-ver-input");
+        const dvProg = $("#deck-ver-progress");
+        const dvEmpty = $("#deck-ver-empty");
+        const dvFilled = $("#deck-ver-filled");
+        const dvName = $("#deck-ver-name");
+        const dvErr = $("#deck-ver-error");
+        const dvSave = $("#deck-ver-save");
+        const dvLabel = $("#deck-ver-label");
+
+        const handleDeckVerFile = async (f) => {
+          if (!f) return;
+          if (dvErr) dvErr.hidden = true;
+          if (dvEmpty) dvEmpty.hidden = true;
+          if (dvFilled) dvFilled.hidden = true;
+          if (dvSave) dvSave.disabled = true;
+          try {
+            const [uploaded, analyzed] = await Promise.all([
+              uploadFile(f, "audio", (pct, total, loaded) => {
+                const mb = (b) => (b / (1024 * 1024)).toFixed(1);
+                const lbl = pct >= 100 ? "Processing & saving…" : `Uploading ${mb(loaded)} / ${mb(total)} MB`;
+                setUploadProgress(dvProg, pct, lbl);
+              }),
+              extractAudioPeaks(f, 64),
+            ]);
+            setUploadProgress(dvProg, null);
+            if (analyzed?.peaks?.length >= 16) uploaded.peaks = analyzed.peaks;
+            if (analyzed?.duration > 0 && !uploaded.duration) uploaded.duration = analyzed.duration;
+            state.verUploadDraft = uploaded;
+            if (dvName) dvName.textContent = uploaded.originalName;
+            if (dvFilled) dvFilled.hidden = false;
+            if (dvSave) dvSave.disabled = false;
+          } catch (err) {
+            setUploadProgress(dvProg, null);
+            if (dvEmpty) dvEmpty.hidden = false;
+            if (dvErr) { dvErr.hidden = false; dvErr.textContent = err.message; }
+          }
+        };
+
+        dvZone?.addEventListener("click", (e) => { if (!e.target.closest("button")) dvInp?.click(); });
+        dvInp?.addEventListener("change", () => {
+          const f = dvInp.files?.[0];
+          dvInp.value = "";
+          handleDeckVerFile(f);
+        });
+        bindDropzone(dvZone, (files) => { if (files[0]) handleDeckVerFile(files[0]); }, { onActivate: () => dvInp?.click() });
+        $("#deck-ver-remove")?.addEventListener("click", (e) => {
+          e.stopPropagation();
+          state.verUploadDraft = null;
+          if (dvFilled) dvFilled.hidden = true;
+          if (dvEmpty) dvEmpty.hidden = false;
+          if (dvSave) dvSave.disabled = true;
+        });
+        dvLabel?.addEventListener("input", () => { state.verUploadLabel = dvLabel.value; });
+        const closeVerUp = () => {
+          state.verUploadOpen = false;
+          state.verUploadDraft = null;
+          renderProject();
+        };
+        $("#deck-ver-close")?.addEventListener("click", closeVerUp);
+        $("#deck-ver-cancel")?.addEventListener("click", closeVerUp);
+        dvSave?.addEventListener("click", async () => {
+          if (!state.verUploadDraft) return;
+          if (dvErr) dvErr.hidden = true;
+          dvSave.disabled = true;
+          try {
+            const res = await api(`/api/projects/${p.id}/tracks/${tr.id}/versions`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                user: state.user,
+                label: (dvLabel?.value || state.verUploadLabel || "").trim(),
+                audio: state.verUploadDraft,
+              }),
+            });
+            state.activeProject = res.project;
+            state.verUploadOpen = false;
+            state.verUploadDraft = null;
+            toast("Mix version added");
+            loadTrackAudio(activeTrack(), false, 0);
+            renderProject();
+          } catch (err) {
+            if (dvErr) { dvErr.hidden = false; dvErr.textContent = err.message; }
+            dvSave.disabled = false;
+          }
+        });
+      }
+    }
 
     // Wire dynamic handlers
     $("#speed-select")?.addEventListener("change", (e) => {
@@ -1863,9 +2240,20 @@
         await api(`/api/projects/${p.id}?user=${encodeURIComponent(state.user)}`, { method: "DELETE" });
         toast("Project deleted");
         navigate("#/");
-      } else if (a === "add-track") openTrackModal("track");
-      else if (a === "add-ver") openTrackModal("version", activeTrack()?.id);
-      else if (a === "move-up" || a === "move-down") {
+      } else if (a === "add-track") {
+        state.projUploadOpen = !state.projUploadOpen;
+        renderProject();
+        if (state.projUploadOpen) $("#proj-audio-zone")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      } else if (a === "add-ver") {
+        const tr = activeTrack();
+        state.verUploadOpen = !state.verUploadOpen;
+        state.verUploadDraft = null;
+        state.verUploadLabel = `v${(tr?.versions?.length || 1) + 1} · Mix update`;
+        renderProject();
+      } else if (a === "edit-track") {
+        e.stopPropagation();
+        openTrackModal("edit", act.dataset.tid);
+      } else if (a === "move-up" || a === "move-down") {
         e.stopPropagation();
         const ids = p.tracks.map((t) => t.id);
         const idx = ids.indexOf(act.dataset.tid);
@@ -2040,7 +2428,609 @@
     });
   }
 
-  // Project Modal
+  // Global drag-and-drop safety (prevent accidental navigation on stray drops)
+  window.addEventListener("dragover", (e) => {
+    if (e.dataTransfer?.types && [...e.dataTransfer.types].includes("Files")) {
+      e.preventDefault();
+    }
+  });
+  window.addEventListener("drop", (e) => {
+    if (e.dataTransfer?.types && [...e.dataTransfer.types].includes("Files")) {
+      e.preventDefault();
+    }
+  });
+
+  function isFileDrag(e) {
+    const types = e.dataTransfer?.types;
+    return Boolean(types && [...types].includes("Files"));
+  }
+
+  function bindDropzone(zoneEl, onFiles, opts = {}) {
+    if (!zoneEl || zoneEl.dataset.dzBound === "1") return;
+    zoneEl.dataset.dzBound = "1";
+    let depth = 0;
+
+    zoneEl.addEventListener("dragenter", (e) => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      depth += 1;
+      zoneEl.classList.add("dragover");
+    });
+    zoneEl.addEventListener("dragover", (e) => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      zoneEl.classList.add("dragover");
+    });
+    zoneEl.addEventListener("dragleave", (e) => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) zoneEl.classList.remove("dragover");
+    });
+    zoneEl.addEventListener("drop", (e) => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      depth = 0;
+      zoneEl.classList.remove("dragover");
+      const files = [...(e.dataTransfer?.files || [])];
+      if (files.length && onFiles) onFiles(files);
+    });
+    if (opts.onActivate) {
+      zoneEl.addEventListener("keydown", (e) => {
+        if ((e.key === "Enter" || e.key === " ") && e.target === zoneEl) {
+          e.preventDefault();
+          opts.onActivate();
+        }
+      });
+    }
+  }
+
+  function bindSortableList(containerEl, rowSelector, handleSelector, onReorder) {
+    if (!containerEl || containerEl.dataset.sortBound === "1") return;
+    containerEl.dataset.sortBound = "1";
+    let dragIdx = -1;
+    let overIdx = -1;
+    let overAfter = false;
+
+    const clearMarkers = () => {
+      $$(rowSelector, containerEl).forEach((r) => {
+        r.classList.remove("is-dragging", "drag-over-top", "drag-over-bottom");
+      });
+    };
+
+    const getRowIndex = (row) => $$(rowSelector, containerEl).indexOf(row);
+
+    containerEl.addEventListener("dragstart", (e) => {
+      if (isFileDrag(e)) return;
+      const row = e.target.closest(rowSelector);
+      if (!row || !row.hasAttribute("draggable")) return;
+      if (e.target.closest("input, textarea, select, button:not(" + handleSelector + "), a")) {
+        e.preventDefault();
+        return;
+      }
+      dragIdx = getRowIndex(row);
+      if (dragIdx < 0) return;
+      row.classList.add("is-dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", String(dragIdx));
+      }
+    });
+
+    containerEl.addEventListener("dragover", (e) => {
+      if (dragIdx < 0 || isFileDrag(e)) return;
+      e.preventDefault();
+      const row = e.target.closest(rowSelector);
+      if (!row) return;
+      const idx = getRowIndex(row);
+      if (idx < 0) return;
+      const rect = row.getBoundingClientRect();
+      const after = e.clientY > rect.top + rect.height / 2;
+      overIdx = idx;
+      overAfter = after;
+      $$(rowSelector, containerEl).forEach((r, i) => {
+        r.classList.toggle("drag-over-top", i === idx && !after && i !== dragIdx);
+        r.classList.toggle("drag-over-bottom", i === idx && after && i !== dragIdx);
+      });
+    });
+
+    containerEl.addEventListener("drop", (e) => {
+      if (dragIdx < 0 || isFileDrag(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const from = dragIdx;
+      let to = overIdx;
+      if (to >= 0 && overAfter) to += 1;
+      if (to > from) to -= 1;
+      clearMarkers();
+      dragIdx = -1;
+      overIdx = -1;
+      if (to >= 0 && to !== from) onReorder(from, to);
+    });
+
+    containerEl.addEventListener("dragend", () => {
+      dragIdx = -1;
+      overIdx = -1;
+      clearMarkers();
+    });
+
+    // Touch / Pen pointer drag fallback on drag handles
+    containerEl.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse") return;
+      const handle = e.target.closest(handleSelector);
+      if (!handle) return;
+      const row = handle.closest(rowSelector);
+      if (!row) return;
+      const rows = $$(rowSelector, containerEl);
+      if (rows.length < 2) return;
+      const from = rows.indexOf(row);
+      if (from < 0) return;
+      e.preventDefault();
+      handle.setPointerCapture?.(e.pointerId);
+      row.classList.add("is-dragging");
+      let pTarget = from;
+      let pAfter = false;
+
+      const onMove = (ev) => {
+        const curRows = $$(rowSelector, containerEl);
+        for (let i = 0; i < curRows.length; i++) {
+          const rect = curRows[i].getBoundingClientRect();
+          if (ev.clientY >= rect.top && ev.clientY <= rect.bottom) {
+            pTarget = i;
+            pAfter = ev.clientY > rect.top + rect.height / 2;
+            break;
+          }
+        }
+        curRows.forEach((r, i) => {
+          r.classList.toggle("drag-over-top", i === pTarget && !pAfter && i !== from);
+          r.classList.toggle("drag-over-bottom", i === pTarget && pAfter && i !== from);
+        });
+      };
+
+      const finish = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", finish);
+        window.removeEventListener("pointercancel", finish);
+        let to = pTarget;
+        if (pAfter) to += 1;
+        if (to > from) to -= 1;
+        clearMarkers();
+        if (to >= 0 && to !== from) onReorder(from, to);
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", finish);
+      window.addEventListener("pointercancel", finish);
+    });
+  }
+
+  function cleanTrackTitleFromFile(name = "") {
+    return String(name || "")
+      .replace(/\.mp3$/i, "")
+      .replace(/^\d{1,2}[\s._-]+/, "")
+      .trim() || String(name || "").replace(/\.mp3$/i, "") || "Untitled track";
+  }
+
+  function makeQueueItem(file, idx = 0) {
+    return {
+      id: `q_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}_${idx}`,
+      file,
+      title: cleanTrackTitleFromFile(file.name),
+      bpm: "",
+      key: "",
+      versionLabel: "v1 · Initial mix",
+      status: "queued", // "queued" | "uploading" | "ready" | "error"
+      pct: 0,
+      progressLabel: "Queued…",
+      error: "",
+      uploaded: null,
+    };
+  }
+
+  function syncQueueItemDOM(listEl, item, summaryEl, queue, submitBtn, defaultSubmitText) {
+    if (listEl) {
+      const row = $(`.up-track-row[data-qid="${CSS.escape(item.id)}"]`, listEl);
+      if (row) {
+        const progBox = $(".upload-progress", row);
+        const statusEl = $(".up-track-status", row);
+        const retryBtn = $('[data-q-action="retry"]', row);
+        if (item.status === "uploading" || item.status === "queued") {
+          setUploadProgress(progBox, item.pct, item.progressLabel);
+          if (statusEl) {
+            statusEl.textContent = item.progressLabel || "Uploading…";
+            statusEl.classList.remove("is-error");
+          }
+          if (retryBtn) retryBtn.hidden = true;
+        } else if (item.status === "ready") {
+          setUploadProgress(progBox, null);
+          const dur = item.uploaded?.duration ? fmtTime(item.uploaded.duration) : "";
+          const mb = `${(item.file.size / (1024 * 1024)).toFixed(1)} MB`;
+          if (statusEl) {
+            statusEl.textContent = [dur, mb, "Ready"].filter(Boolean).join(" · ");
+            statusEl.classList.remove("is-error");
+          }
+          if (retryBtn) retryBtn.hidden = true;
+        } else {
+          setUploadProgress(progBox, null);
+          if (statusEl) {
+            statusEl.textContent = item.error || "Upload failed";
+            statusEl.classList.add("is-error");
+          }
+          if (retryBtn) retryBtn.hidden = false;
+        }
+      }
+    }
+    if (summaryEl) {
+      const total = queue.length;
+      const readyCount = queue.filter((x) => x.status === "ready").length;
+      const activeCount = queue.filter((x) => x.status === "uploading" || x.status === "queued").length;
+      const errCount = queue.filter((x) => x.status === "error").length;
+      if (!total) summaryEl.textContent = "";
+      else if (activeCount > 0) summaryEl.textContent = `${readyCount}/${total} uploaded…`;
+      else if (errCount > 0) summaryEl.textContent = `${readyCount}/${total} ready · ${errCount} failed`;
+      else {
+        const totalDur = queue.reduce((sum, x) => sum + (Number(x.uploaded?.duration) || 0), 0);
+        summaryEl.textContent = `${total} ${total === 1 ? "track" : "tracks"}${totalDur ? ` · ${fmtTime(totalDur)}` : ""} · Ready`;
+      }
+    }
+    if (submitBtn) {
+      const busy = queue.some((x) => x.status === "uploading" || x.status === "queued");
+      submitBtn.disabled = busy;
+      if (busy) {
+        const activeCount = queue.filter((x) => x.status === "uploading" || x.status === "queued").length;
+        submitBtn.textContent = `Uploading (${activeCount} left)…`;
+      } else {
+        submitBtn.textContent = typeof defaultSubmitText === "function" ? defaultSubmitText(queue) : defaultSubmitText;
+      }
+    }
+  }
+
+  async function processAudioQueue(queue, listEl, summaryEl, submitBtn, defaultSubmitText, onAllSettled = null) {
+    const pending = queue.filter((x) => x.status === "queued");
+    if (!pending.length) return;
+    const workers = Math.min(2, pending.length);
+    const runNext = async () => {
+      while (true) {
+        const nextItem = queue.find((x) => x.status === "queued");
+        if (!nextItem) break;
+        nextItem.status = "uploading";
+        nextItem.pct = 0;
+        nextItem.progressLabel = "Starting upload…";
+        nextItem.error = "";
+        syncQueueItemDOM(listEl, nextItem, summaryEl, queue, submitBtn, defaultSubmitText);
+        try {
+          const mb = (b) => (b / (1024 * 1024)).toFixed(1);
+          const [uploaded, analyzed] = await Promise.all([
+            uploadFile(nextItem.file, "audio", (pct, total, loaded) => {
+              nextItem.pct = pct;
+              nextItem.progressLabel = pct >= 100
+                ? "Processing & saving…"
+                : `Uploading ${mb(loaded)} / ${mb(total)} MB`;
+              syncQueueItemDOM(listEl, nextItem, summaryEl, queue, submitBtn, defaultSubmitText);
+            }),
+            extractAudioPeaks(nextItem.file, 64),
+          ]);
+          if (analyzed?.peaks?.length >= 16) uploaded.peaks = analyzed.peaks;
+          if (analyzed?.duration > 0 && !uploaded.duration) uploaded.duration = analyzed.duration;
+          nextItem.uploaded = uploaded;
+          nextItem.status = "ready";
+          nextItem.pct = 100;
+        } catch (err) {
+          nextItem.status = "error";
+          nextItem.error = err.message || "Upload failed";
+        }
+        syncQueueItemDOM(listEl, nextItem, summaryEl, queue, submitBtn, defaultSubmitText);
+      }
+    };
+    await Promise.all(Array.from({ length: workers }, () => runNext()));
+    if (onAllSettled) onAllSettled();
+  }
+
+  function renderTrackQueueDOM(listEl, wrapEl, summaryEl, queue, submitBtn, defaultSubmitText) {
+    if (!listEl) return;
+    if (wrapEl) wrapEl.hidden = queue.length === 0;
+    listEl.innerHTML = queue.map((item, idx) => `
+      <div class="up-track-row" data-qid="${esc(item.id)}" draggable="${queue.length > 1 ? "true" : "false"}">
+        <button type="button" class="drag-handle" title="Drag to reorder" aria-label="Drag track ${idx + 1} to reorder"${queue.length <= 1 ? " disabled" : ""}>⋮⋮</button>
+        <div class="up-track-num">${String(idx + 1).padStart(2, "0")}</div>
+        <div class="up-track-body">
+          <div class="up-track-fields">
+            <input type="text" class="input up-t-title" data-q-field="title" value="${esc(item.title)}" placeholder="Track title" maxlength="100" aria-label="Track title" />
+            <input type="text" class="input up-t-bpm" data-q-field="bpm" value="${esc(item.bpm)}" placeholder="BPM" maxlength="12" aria-label="BPM" />
+            <input type="text" class="input up-t-key" data-q-field="key" value="${esc(item.key)}" placeholder="Key" maxlength="16" aria-label="Musical key" />
+            <input type="text" class="input up-t-ver" data-q-field="versionLabel" value="${esc(item.versionLabel)}" placeholder="v1 · Initial mix" maxlength="60" aria-label="Version label" />
+          </div>
+          <div class="upload-progress" hidden>
+            <div class="upload-progress-meta"><span class="up-label">Queued…</span><span class="mono-small up-pct">0%</span></div>
+            <div class="upload-progress-track"><div class="upload-progress-fill"></div></div>
+          </div>
+          <div class="up-track-meta">
+            <span class="up-track-file">${esc(item.file.name)}</span>
+            <span class="up-track-status"></span>
+          </div>
+        </div>
+        <div class="up-track-actions">
+          <button type="button" class="text-btn" data-q-action="retry" hidden>Retry</button>
+          <button type="button" class="icon-btn" data-q-action="remove" aria-label="Remove track">×</button>
+        </div>
+      </div>
+    `).join("");
+
+    queue.forEach((item) => syncQueueItemDOM(listEl, item, summaryEl, queue, submitBtn, defaultSubmitText));
+  }
+
+  function wireQueueInteractions(listEl, getQueue, rerenderFn, retryFn) {
+    if (!listEl || listEl.dataset.qWired === "1") return;
+    listEl.dataset.qWired = "1";
+    listEl.addEventListener("input", (e) => {
+      const inp = e.target.closest("[data-q-field]");
+      if (!inp) return;
+      const row = inp.closest(".up-track-row");
+      const q = getQueue();
+      const item = q.find((x) => x.id === row?.dataset.qid);
+      if (item) item[inp.dataset.qField] = inp.value;
+    });
+    listEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-q-action]");
+      if (!btn) return;
+      const row = btn.closest(".up-track-row");
+      const q = getQueue();
+      const idx = q.findIndex((x) => x.id === row?.dataset.qid);
+      if (idx < 0) return;
+      if (btn.dataset.qAction === "remove") {
+        q.splice(idx, 1);
+        rerenderFn();
+      } else if (btn.dataset.qAction === "retry") {
+        q[idx].status = "queued";
+        q[idx].error = "";
+        rerenderFn();
+        retryFn();
+      }
+    });
+    bindSortableList(listEl, ".up-track-row", ".drag-handle", (from, to) => {
+      const q = getQueue();
+      const [moved] = q.splice(from, 1);
+      if (moved) q.splice(to, 0, moved);
+      rerenderFn();
+    });
+  }
+
+  // Current-Tab Project Upload Page (#/new)
+  function addUpLinkRow(label = "", url = "") {
+    if (!el.upLinksList) return;
+    const r = document.createElement("div");
+    r.className = "link-edit-row";
+    r.innerHTML = `<input class="input l-lbl" placeholder="Label" value="${esc(label)}" /><input class="input l-url" type="url" placeholder="https://drive.google.com/…" value="${esc(url)}" /><button type="button" class="icon-btn l-rm">×</button>`;
+    r.querySelector(".l-rm").addEventListener("click", () => r.remove());
+    el.upLinksList.appendChild(r);
+  }
+
+  function updateUpCoverPreview() {
+    if (!el.upCoverEmpty || !el.upCoverFilled) return;
+    el.upCoverEmpty.hidden = Boolean(state.upCover);
+    el.upCoverFilled.hidden = !state.upCover;
+    if (state.upCover) {
+      if (el.upCoverPreview) el.upCoverPreview.src = state.upCover.url;
+      if (el.upCoverName) el.upCoverName.textContent = state.upCover.originalName;
+    }
+  }
+
+  function renderMainUploadQueue() {
+    renderTrackQueueDOM(el.upTrackList, el.upQueueWrap, el.upQueueSummary, state.uploadQueue, el.upSubmit, "Create project");
+  }
+
+  function handleMainAudioFiles(files) {
+    if (!files?.length) return;
+    if (el.upError) el.upError.hidden = true;
+    const rejected = [];
+    const added = [];
+    for (const f of files) {
+      const ext = f.name.includes(".") ? f.name.slice(f.name.lastIndexOf(".")).toLowerCase() : "";
+      if (ext !== ".mp3") {
+        rejected.push(`${f.name} (not .mp3)`);
+        continue;
+      }
+      if (f.size > MAX_MP3) {
+        rejected.push(`${f.name} (> 25 MB)`);
+        continue;
+      }
+      const item = makeQueueItem(f, state.uploadQueue.length + added.length);
+      state.uploadQueue.push(item);
+      added.push(item);
+    }
+    if (added.length && el.upName && !el.upName.value.trim()) {
+      el.upName.value = added[0].title;
+    }
+    if (rejected.length && el.upError) {
+      el.upError.hidden = false;
+      el.upError.textContent = `Skipped: ${rejected.join(", ")}. Only .mp3 files up to 25 MB are supported.`;
+    }
+    if (added.length) {
+      renderMainUploadQueue();
+      processAudioQueue(state.uploadQueue, el.upTrackList, el.upQueueSummary, el.upSubmit, "Create project");
+    }
+  }
+
+  async function handleMainCoverFile(f) {
+    if (!f) return;
+    if (el.upError) el.upError.hidden = true;
+    const progBox = $("#up-cover-progress");
+    if (el.upCoverEmpty) el.upCoverEmpty.hidden = true;
+    if (el.upSubmit) el.upSubmit.disabled = true;
+    try {
+      state.upCover = await uploadFile(f, "image", (pct) => {
+        setUploadProgress(progBox, pct, pct >= 100 ? "Processing…" : `Uploading ${f.name}…`);
+      });
+      setUploadProgress(progBox, null);
+      updateUpCoverPreview();
+    } catch (err) {
+      setUploadProgress(progBox, null);
+      updateUpCoverPreview();
+      if (el.upError) {
+        el.upError.hidden = false;
+        el.upError.textContent = err.message;
+      }
+    } finally {
+      if (el.upSubmit && !state.uploadQueue.some((x) => x.status === "uploading" || x.status === "queued")) {
+        el.upSubmit.disabled = false;
+      }
+    }
+  }
+
+  function openUploadPage() {
+    if (!requireSignedIn("Sign in to upload a project.")) return;
+    navigate("#/new");
+  }
+
+  function openUploadView() {
+    setActiveView("upload");
+    if (!state.account) {
+      state.uploadQueue = [];
+      state.upCover = null;
+      if (el.upForm) el.upForm.hidden = true;
+      toast("Sign in to upload a project.");
+      openAuthModal("login");
+      return;
+    }
+    if (el.upForm) el.upForm.hidden = false;
+    state.uploadQueue = [];
+    state.upCover = null;
+    updateUpCoverPreview();
+    if (el.upName) el.upName.value = "";
+    if (el.upArtist) el.upArtist.value = state.user;
+    if (el.upVis) el.upVis.value = "public";
+    if (el.upContributors) el.upContributors.value = "";
+    if (el.upDesc) el.upDesc.value = "";
+    if (el.upDl) el.upDl.checked = true;
+    if (el.upLinksList) {
+      el.upLinksList.innerHTML = "";
+      addUpLinkRow("", "");
+    }
+    if (el.upError) el.upError.hidden = true;
+    renderMainUploadQueue();
+  }
+
+  el.upAddLink?.addEventListener("click", () => addUpLinkRow("", ""));
+  el.upClearTracks?.addEventListener("click", () => {
+    state.uploadQueue = [];
+    renderMainUploadQueue();
+  });
+  el.upAudioZone?.addEventListener("click", (e) => {
+    if (!e.target.closest("button")) el.upAudioInput?.click();
+  });
+  el.upAudioInput?.addEventListener("change", () => {
+    const files = [...(el.upAudioInput.files || [])];
+    el.upAudioInput.value = "";
+    handleMainAudioFiles(files);
+  });
+  bindDropzone(el.upAudioZone, handleMainAudioFiles, { onActivate: () => el.upAudioInput?.click() });
+
+  el.upCoverZone?.addEventListener("click", (e) => {
+    if (!e.target.closest("button")) el.upCoverInput?.click();
+  });
+  el.upCoverRemove?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.upCover = null;
+    updateUpCoverPreview();
+  });
+  el.upCoverInput?.addEventListener("change", () => {
+    const f = el.upCoverInput.files?.[0];
+    el.upCoverInput.value = "";
+    handleMainCoverFile(f);
+  });
+  bindDropzone(el.upCoverZone, (files) => {
+    if (files[0]) handleMainCoverFile(files[0]);
+  }, { onActivate: () => el.upCoverInput?.click() });
+
+  wireQueueInteractions(el.upTrackList, () => state.uploadQueue, renderMainUploadQueue, () => {
+    processAudioQueue(state.uploadQueue, el.upTrackList, el.upQueueSummary, el.upSubmit, "Create project");
+  });
+
+  el.upForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!requireSignedIn("Sign in to upload a project.")) return;
+    if (el.upError) el.upError.hidden = true;
+    const stillUploading = state.uploadQueue.some((x) => x.status === "uploading" || x.status === "queued");
+    if (stillUploading) {
+      if (el.upError) {
+        el.upError.hidden = false;
+        el.upError.textContent = "Wait for all tracks to finish uploading.";
+      }
+      return;
+    }
+    const failedCount = state.uploadQueue.filter((x) => x.status === "error").length;
+    if (failedCount > 0) {
+      if (el.upError) {
+        el.upError.hidden = false;
+        el.upError.textContent = "Retry or remove failed tracks before creating the project.";
+      }
+      return;
+    }
+
+    const links = $$(".link-edit-row", el.upLinksList)
+      .map((r) => ({ label: $(".l-lbl", r).value.trim(), url: $(".l-url", r).value.trim() }))
+      .filter((l) => l.url);
+    const payload = {
+      title: el.upName.value.trim() || "untitled project",
+      artist: el.upArtist.value.trim() || state.user,
+      user: state.user,
+      owner: state.user,
+      visibility: el.upVis.value,
+      contributors: el.upContributors ? el.upContributors.value.trim() : "",
+      description: el.upDesc.value.trim(),
+      allowDownload: el.upDl.checked,
+      cover: state.upCover,
+      links,
+    };
+    const readyTracks = state.uploadQueue.filter((x) => x.status === "ready" && x.uploaded);
+    if (el.upSubmit) {
+      el.upSubmit.disabled = true;
+      el.upSubmit.textContent = readyTracks.length ? `Saving ${readyTracks.length} track${readyTracks.length === 1 ? "" : "s"}…` : "Creating…";
+    }
+    try {
+      const res = await api("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const finalProject = res.project;
+      for (const item of readyTracks) {
+        await api(`/api/projects/${finalProject.id}/tracks`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            user: state.user,
+            title: item.title.trim() || cleanTrackTitleFromFile(item.file.name),
+            bpm: item.bpm.trim(),
+            key: item.key.trim(),
+            versionLabel: item.versionLabel.trim() || "v1 · Initial mix",
+            audio: item.uploaded,
+          }),
+        });
+      }
+      state.uploadQueue = [];
+      state.upCover = null;
+      toast("Project created");
+      navigate(`#/p/${finalProject.id}`);
+    } catch (err) {
+      if (el.upError) {
+        el.upError.hidden = false;
+        el.upError.textContent = err.message;
+      }
+    } finally {
+      if (el.upSubmit) {
+        el.upSubmit.disabled = false;
+        el.upSubmit.textContent = "Create project";
+      }
+    }
+  });
+
+  // Edit Project Modal (window kept & improved for editing)
   function addPmLinkRow(label = "", url = "") {
     const r = document.createElement("div");
     r.className = "link-edit-row";
@@ -2056,106 +3046,40 @@
       el.pmCoverName.textContent = state.draftCover.originalName;
     }
   }
-  function updateProjectAudioPreview() {
-    if (!el.pmAudioEmpty || !el.pmAudioFilled || !el.pmAudioPreview) return;
-    el.pmAudioEmpty.hidden = Boolean(state.draftProjectAudio);
-    el.pmAudioFilled.hidden = !state.draftProjectAudio;
-    if (state.draftProjectAudio) {
-      if (el.pmAudioName) el.pmAudioName.textContent = state.draftProjectAudio.originalName;
-      el.pmAudioPreview.src = state.draftProjectAudio.url;
-    } else {
-      el.pmAudioPreview.pause();
-      el.pmAudioPreview.removeAttribute("src");
-    }
-  }
   function openProjectModal(proj = null) {
-    if (!requireSignedIn("Sign in to create or edit projects.")) return;
-    state.editingProjectId = proj ? proj.id : null;
-    el.pmTitle.textContent = proj ? "Edit project" : "New project";
-    el.pmSubmit.textContent = proj ? "Save changes" : "Create project";
-    if (el.pmAudioField) el.pmAudioField.hidden = Boolean(proj);
-    state.draftProjectAudio = null;
-    updateProjectAudioPreview();
-    el.pmName.value = proj?.title || "";
-    el.pmArtist.value = proj?.artist || state.user;
-    el.pmVis.value = proj?.visibility || "private";
+    if (!proj) {
+      openUploadPage();
+      return;
+    }
+    if (!requireSignedIn("Sign in to edit projects.")) return;
+    state.editingProjectId = proj.id;
+    el.pmTitle.textContent = "Edit project";
+    el.pmSubmit.textContent = "Save changes";
+    el.pmName.value = proj.title || "";
+    el.pmArtist.value = proj.artist || state.user;
+    el.pmVis.value = proj.visibility || "private";
     if (el.pmContributors) {
-      el.pmContributors.value = (proj?.contributors || []).map((c) => {
-        const r = proj?.contributorRoles?.[String(c).toLowerCase()];
+      el.pmContributors.value = (proj.contributors || []).map((c) => {
+        const r = proj.contributorRoles?.[String(c).toLowerCase()];
         return r ? `${c} (${r})` : c;
       }).join(", ");
     }
-    el.pmDesc.value = proj?.description || "";
-    el.pmDl.checked = proj ? proj.allowDownload !== false : true;
-    state.draftCover = proj?.cover ? { ...proj.cover } : null;
+    el.pmDesc.value = proj.description || "";
+    el.pmDl.checked = proj.allowDownload !== false;
+    state.draftCover = proj.cover ? { ...proj.cover } : null;
     updateCoverPreview();
     el.pmLinksList.innerHTML = "";
-    if (proj?.links?.length) proj.links.forEach((l) => addPmLinkRow(l.label, l.url));
+    if (proj.links?.length) proj.links.forEach((l) => addPmLinkRow(l.label, l.url));
     else addPmLinkRow("", "");
     el.pmError.hidden = true;
     el.projectModal.hidden = false;
   }
   el.pmAddLink.addEventListener("click", () => addPmLinkRow("", ""));
-  el.pmClose.addEventListener("click", () => {
-    el.pmAudioPreview?.pause();
-    el.projectModal.hidden = true;
-  });
-  el.pmCancel.addEventListener("click", () => {
-    el.pmAudioPreview?.pause();
-    el.projectModal.hidden = true;
-  });
-  el.pmAudioZone?.addEventListener("click", (e) => {
-    if (!e.target.closest("button") && !e.target.closest("audio")) el.pmAudioInput?.click();
-  });
-  el.pmAudioRemove?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    state.draftProjectAudio = null;
-    updateProjectAudioPreview();
-  });
-  el.pmAudioPreview?.addEventListener("loadedmetadata", () => {
-    if (state.draftProjectAudio && Number.isFinite(el.pmAudioPreview.duration)) {
-      state.draftProjectAudio.duration = Number(el.pmAudioPreview.duration.toFixed(2));
-    }
-  });
-  el.pmAudioInput?.addEventListener("change", async () => {
-    const f = el.pmAudioInput.files?.[0];
-    el.pmAudioInput.value = "";
-    if (!f) return;
-    el.pmError.hidden = true;
-    const progBox = $("#pm-audio-progress");
-    if (el.pmAudioEmpty) el.pmAudioEmpty.hidden = true;
-    el.pmSubmit.disabled = true;
-    try {
-      const [uploaded, analyzed] = await Promise.all([
-        uploadFile(f, "audio", (pct, total, loaded) => {
-          const mb = (b) => (b / (1024 * 1024)).toFixed(1);
-          const lbl = pct >= 100
-            ? "Processing & saving…"
-            : `Uploading ${mb(loaded)} / ${mb(total)} MB`;
-          setUploadProgress(progBox, pct, lbl);
-        }),
-        extractAudioPeaks(f, 64),
-      ]);
-      setUploadProgress(progBox, null);
-      state.draftProjectAudio = uploaded;
-      if (analyzed?.peaks?.length >= 16) state.draftProjectAudio.peaks = analyzed.peaks;
-      if (analyzed?.duration > 0 && !state.draftProjectAudio.duration) state.draftProjectAudio.duration = analyzed.duration;
-      if (!el.pmName.value.trim()) el.pmName.value = f.name.replace(/\.mp3$/i, "");
-      updateProjectAudioPreview();
-    } catch (err) {
-      setUploadProgress(progBox, null);
-      updateProjectAudioPreview();
-      el.pmError.hidden = false;
-      el.pmError.textContent = err.message;
-    } finally {
-      el.pmSubmit.disabled = false;
-    }
-  });
+  el.pmClose.addEventListener("click", () => { el.projectModal.hidden = true; });
+  el.pmCancel.addEventListener("click", () => { el.projectModal.hidden = true; });
   el.pmCoverZone.addEventListener("click", (e) => { if (!e.target.closest("button")) el.pmCoverInput.click(); });
   el.pmCoverRemove.addEventListener("click", (e) => { e.stopPropagation(); state.draftCover = null; updateCoverPreview(); });
-  el.pmCoverInput.addEventListener("change", async () => {
-    const f = el.pmCoverInput.files?.[0];
-    el.pmCoverInput.value = "";
+  async function handlePmCoverFile(f) {
     if (!f) return;
     el.pmError.hidden = true;
     const progBox = $("#pm-cover-progress");
@@ -2175,9 +3099,19 @@
     } finally {
       el.pmSubmit.disabled = false;
     }
+  }
+  el.pmCoverInput.addEventListener("change", () => {
+    const f = el.pmCoverInput.files?.[0];
+    el.pmCoverInput.value = "";
+    handlePmCoverFile(f);
   });
+  bindDropzone(el.pmCoverZone, (files) => {
+    if (files[0]) handlePmCoverFile(files[0]);
+  }, { onActivate: () => el.pmCoverInput?.click() });
+
   el.pmForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (!state.editingProjectId) return;
     el.pmError.hidden = true;
     const links = $$(".link-edit-row", el.pmLinksList)
       .map((r) => ({ label: $(".l-lbl", r).value.trim(), url: $(".l-url", r).value.trim() }))
@@ -2196,31 +3130,15 @@
     };
     el.pmSubmit.disabled = true;
     try {
-      const wasEditing = Boolean(state.editingProjectId);
-      const res = state.editingProjectId
-        ? await api(`/api/projects/${state.editingProjectId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
-        : await api("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      let finalProject = res.project;
-      if (!wasEditing && state.draftProjectAudio && finalProject?.id) {
-        state.editingProjectId = finalProject.id;
-        const trackRes = await api(`/api/projects/${finalProject.id}/tracks`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            user: state.user,
-            title: payload.title,
-            versionLabel: "v1 · Initial mix",
-            audio: state.draftProjectAudio,
-          }),
-        });
-        if (trackRes?.project) finalProject = trackRes.project;
-      }
-      state.draftProjectAudio = null;
-      updateProjectAudioPreview();
+      const res = await api(`/api/projects/${state.editingProjectId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
       el.projectModal.hidden = true;
-      toast(wasEditing ? "Project updated" : "Project created");
-      navigate(`#/p/${finalProject.id}`);
-      if (wasEditing) { state.activeProject = finalProject; renderProject(); }
+      toast("Project updated");
+      state.activeProject = res.project;
+      renderProject();
     } catch (err) {
       el.pmError.hidden = false;
       el.pmError.textContent = err.message;
@@ -2229,7 +3147,7 @@
     }
   });
 
-  // Track / Version Modal
+  // Edit Track Modal (window improved for editing track metadata, notes & active version)
   function updateAudioPreview() {
     el.tmAudioEmpty.hidden = Boolean(state.draftAudio);
     el.tmAudioFilled.hidden = !state.draftAudio;
@@ -2242,25 +3160,54 @@
     }
   }
   function openTrackModal(mode, trackId = null) {
-    state.trackModalMode = mode;
-    state.targetTrackId = trackId;
+    const p = state.activeProject;
+    const tr = (p?.tracks || []).find((t) => t.id === trackId) || activeTrack();
+    state.trackModalMode = mode || "edit";
+    state.targetTrackId = tr?.id || trackId;
     state.draftAudio = null;
     updateAudioPreview();
-    el.tmTitle.textContent = mode === "version" ? "Add mix version (.mp3)" : "Add .mp3 track";
-    el.tmSubmit.textContent = mode === "version" ? "Upload version" : "Save track";
-    el.tmMetaFields.hidden = mode === "version";
-    el.tmName.value = "";
-    el.tmBpm.value = "";
-    el.tmKey.value = "";
-    el.tmVerLabel.value = mode === "version" ? `v${(activeTrack()?.versions?.length || 1) + 1} · Mix update` : "v1 · Initial mix";
     el.tmError.hidden = true;
+
+    if (state.trackModalMode === "edit" && tr) {
+      el.tmTitle.textContent = "Edit track";
+      el.tmSubmit.textContent = "Save changes";
+      el.tmMetaFields.hidden = false;
+      if (el.tmNotesField) el.tmNotesField.hidden = false;
+      if (el.tmAudioField) el.tmAudioField.hidden = true;
+      if (el.tmVerLabelField) el.tmVerLabelField.hidden = true;
+      el.tmName.required = true;
+      el.tmName.value = tr.title || "";
+      el.tmBpm.value = tr.bpm || "";
+      el.tmKey.value = tr.key || "";
+      if (el.tmNotes) el.tmNotes.value = tr.notes || "";
+      if (el.tmActiveVerField && el.tmActiveVer) {
+        const vers = tr.versions || [];
+        el.tmActiveVerField.hidden = vers.length < 2;
+        el.tmActiveVer.innerHTML = vers.map((v) =>
+          `<option value="${esc(v.id)}"${v.id === (tr.activeVersionId || vers[0]?.id) ? " selected" : ""}>${esc(v.label || v.originalName || "Version")}</option>`
+        ).join("");
+      }
+    } else {
+      el.tmTitle.textContent = mode === "version" ? "Add mix version (.mp3)" : "Add .mp3 track";
+      el.tmSubmit.textContent = mode === "version" ? "Upload version" : "Save track";
+      el.tmMetaFields.hidden = mode === "version";
+      el.tmName.required = false;
+      if (el.tmNotesField) el.tmNotesField.hidden = true;
+      if (el.tmActiveVerField) el.tmActiveVerField.hidden = true;
+      if (el.tmAudioField) el.tmAudioField.hidden = false;
+      if (el.tmVerLabelField) el.tmVerLabelField.hidden = false;
+      el.tmName.value = "";
+      el.tmBpm.value = "";
+      el.tmKey.value = "";
+      el.tmVerLabel.value = mode === "version" ? `v${(tr?.versions?.length || 1) + 1} · Mix update` : "v1 · Initial mix";
+    }
     el.trackModal.hidden = false;
   }
   el.tmClose.addEventListener("click", () => { el.trackModal.hidden = true; });
   el.tmCancel.addEventListener("click", () => { el.trackModal.hidden = true; });
-  el.tmAudioZone.addEventListener("click", (e) => { if (!e.target.closest("button") && !e.target.closest("audio")) el.tmAudioInput.click(); });
-  el.tmAudioRemove.addEventListener("click", (e) => { e.stopPropagation(); state.draftAudio = null; updateAudioPreview(); });
-  el.tmAudioPreview.addEventListener("loadedmetadata", () => {
+  el.tmAudioZone?.addEventListener("click", (e) => { if (!e.target.closest("button") && !e.target.closest("audio")) el.tmAudioInput.click(); });
+  el.tmAudioRemove?.addEventListener("click", (e) => { e.stopPropagation(); state.draftAudio = null; updateAudioPreview(); });
+  el.tmAudioPreview?.addEventListener("loadedmetadata", () => {
     if (state.draftAudio && Number.isFinite(el.tmAudioPreview.duration)) {
       state.draftAudio.duration = Number(el.tmAudioPreview.duration.toFixed(2));
     }
@@ -2303,9 +3250,7 @@
     }
   }
 
-  el.tmAudioInput.addEventListener("change", async () => {
-    const f = el.tmAudioInput.files?.[0];
-    el.tmAudioInput.value = "";
+  async function handleTmAudioFile(f) {
     if (!f) return;
     el.tmError.hidden = true;
     const progBox = $("#tm-audio-progress");
@@ -2337,13 +3282,54 @@
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }
+  }
+  el.tmAudioInput?.addEventListener("change", () => {
+    const f = el.tmAudioInput.files?.[0];
+    el.tmAudioInput.value = "";
+    handleTmAudioFile(f);
   });
+  bindDropzone(el.tmAudioZone, (files) => {
+    if (files[0]) handleTmAudioFile(files[0]);
+  });
+
   el.tmForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     el.tmError.hidden = true;
+    const p = state.activeProject;
+    if (!p) return;
+    if (state.trackModalMode === "edit") {
+      try {
+        const body = {
+          user: state.user,
+          title: el.tmName.value.trim(),
+          bpm: el.tmBpm.value.trim(),
+          key: el.tmKey.value.trim(),
+          notes: el.tmNotes ? el.tmNotes.value : undefined,
+        };
+        if (el.tmActiveVerField && !el.tmActiveVerField.hidden && el.tmActiveVer?.value) {
+          body.activeVersionId = el.tmActiveVer.value;
+        }
+        const res = await api(`/api/projects/${p.id}/tracks/${state.targetTrackId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        state.activeProject = res.project;
+        el.trackModal.hidden = true;
+        toast("Track updated");
+        if (state.activeTrackId === state.targetTrackId && body.activeVersionId) {
+          loadTrackAudio(activeTrack(), false, 0);
+        }
+        renderProject();
+      } catch (err) {
+        el.tmError.hidden = false;
+        el.tmError.textContent = err.message;
+      }
+      return;
+    }
+
     if (!state.draftAudio) { el.tmError.hidden = false; el.tmError.textContent = "Upload an .mp3 file first."; return; }
     try {
-      const p = state.activeProject;
       const res = state.trackModalMode === "version"
         ? await api(`/api/projects/${p.id}/tracks/${state.targetTrackId}/versions`, {
             method: "POST",
@@ -2828,7 +3814,7 @@
     if (act) {
       if (act.dataset.profAction === "edit") openEditProfileModal();
       else if (act.dataset.profAction === "settings") openAccountSettingsModal();
-      else if (act.dataset.profAction === "new-project") openProjectModal();
+      else if (act.dataset.profAction === "new-project") openUploadPage();
       else if (act.dataset.profAction === "report") {
         const targetHandle = state.activeProfileData?.profile?.handle || state.activeProfileHandle || "";
         if (!targetHandle) return;
@@ -2973,7 +3959,7 @@
       if (c) { e.preventDefault(); navigate(`#/p/${c.dataset.pid}`); }
     }
   });
-  el.newProjectBtn.addEventListener("click", () => openProjectModal());
+  el.newProjectBtn.addEventListener("click", () => openUploadPage());
   el.emptyNewBtn.addEventListener("click", () => {
     if (state.projects.length && (state.feedQuery.trim() || state.feedFilter !== "all")) {
       state.feedQuery = "";
@@ -2984,7 +3970,7 @@
     }
     if ((state.view === "mine" || state.view === "following") && !state.account) openAuthModal("login");
     else if (state.view === "following") navigate("#/members");
-    else openProjectModal();
+    else openUploadPage();
   });
   el.themeToggle.addEventListener("click", () => applyTheme(state.theme === "dark" ? "light" : "dark"));
   el.signinBtn.addEventListener("click", () => openAuthModal("login"));
@@ -3278,6 +4264,9 @@
     const f = el.epAvatarInput.files?.[0];
     el.epAvatarInput.value = "";
     handleAvatarFile(f);
+  });
+  bindDropzone($(".avatar-edit-row", el.editProfileModal), (files) => {
+    if (files[0]) handleAvatarFile(files[0]);
   });
 
   const setAvatarZoom = (nextScale) => {
@@ -4283,7 +5272,7 @@
   });
 
   // Hero actions & scroll-linked hairline
-  el.heroNewBtn?.addEventListener("click", () => openProjectModal());
+  el.heroNewBtn?.addEventListener("click", () => openUploadPage());
   el.potdSlot?.addEventListener("click", (e) => {
     const playBtn = e.target.closest("[data-feed-play]");
     if (playBtn) {

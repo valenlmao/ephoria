@@ -3233,3 +3233,297 @@ body.has-mini-player {
     justify-content: flex-start;
   }
 }
+
+/* Current-Tab Upload View, Bulk Track Queue, Drag Reorder & Improved Edit Modals */
+.modal-lg { width: min(650px, 100%); }
+
+.edit-proj-top {
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.edit-cover-col { min-width: 0; }
+.edit-meta-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.edit-cover-zone { min-height: 164px; display: flex; flex-direction: column; justify-content: center; }
+.edit-cover-img { max-height: 132px; aspect-ratio: 1 / 1; object-fit: cover; }
+
+@media (max-width: 600px) {
+  .edit-proj-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.upload-page-head {
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--color-border);
+  margin-bottom: 22px;
+}
+
+.upload-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.upload-col-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.upload-meta-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.upload-dropzone {
+  padding: 28px 18px;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.upload-dropzone .dz-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px;
+}
+
+.upload-dropzone .dz-empty strong {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.dz-sub {
+  font-size: 0.78rem;
+  color: var(--color-ink-muted);
+}
+
+.up-queue-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.up-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.up-track-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--color-border);
+}
+
+.up-track-row {
+  display: grid;
+  grid-template-columns: 24px 28px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 12px 8px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg);
+  transition: background-color 0.12s ease;
+}
+
+.up-track-row:hover {
+  background: var(--color-surface-hover);
+}
+
+.up-track-row.is-dragging,
+.track-row.is-dragging {
+  opacity: 0.45;
+  background: var(--color-surface-subtle);
+}
+
+.up-track-row.drag-over-top,
+.track-row.drag-over-top {
+  box-shadow: inset 0 2px 0 0 var(--color-ink);
+}
+
+.up-track-row.drag-over-bottom,
+.track-row.drag-over-bottom {
+  box-shadow: inset 0 -2px 0 0 var(--color-ink);
+}
+
+.drag-handle,
+.track-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-ink-muted);
+  cursor: grab;
+  touch-action: none;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  letter-spacing: -1px;
+  user-select: none;
+}
+
+.drag-handle:hover,
+.track-drag-handle:hover {
+  color: var(--color-ink);
+}
+
+.drag-handle:active,
+.track-drag-handle:active {
+  cursor: grabbing;
+}
+
+.up-track-num {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--color-ink-muted);
+  text-align: center;
+  padding-top: 7px;
+}
+
+.up-track-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.up-track-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) 72px 84px minmax(0, 1fr);
+  gap: 6px;
+}
+
+.up-track-fields .input {
+  padding: 6px 9px;
+  font-size: 0.84rem;
+}
+
+.up-track-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--color-ink-muted);
+}
+
+.up-track-status.is-error {
+  color: var(--color-ink);
+  text-decoration: underline dotted;
+}
+
+.up-track-row .upload-progress {
+  margin-top: 0;
+}
+
+.up-track-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-top: 2px;
+}
+
+/* Inline track & version uploaders on Project page */
+.proj-inline-upload {
+  margin-top: 14px;
+  margin-bottom: 18px;
+  padding: 16px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.proj-inline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.proj-inline-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+}
+
+.deck-ver-upload {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.deck-ver-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.deck-ver-form-row .input {
+  flex: 1 1 200px;
+}
+
+.track-row.has-drag {
+  grid-template-columns: 24px 28px minmax(0, 1fr) auto;
+}
+
+.tracklist.dragover {
+  outline: 1.5px dashed var(--color-ink);
+  outline-offset: 6px;
+  border-radius: var(--radius-sm);
+}
+
+.avatar-edit-row.dragover {
+  outline: 1.5px dashed var(--color-ink);
+  outline-offset: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+}
+
+@media (max-width: 860px) {
+  .upload-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+}
+
+@media (max-width: 640px) {
+  .up-track-fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .up-track-fields .up-t-title {
+    grid-column: 1 / -1;
+  }
+  .up-track-fields .up-t-ver {
+    grid-column: 1 / -1;
+  }
+}
+
