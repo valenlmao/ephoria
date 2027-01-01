@@ -15,6 +15,7 @@
     feedQuery: "",
     feedFilter: "all",
     projects: [],
+    dailyProject: null,
     counts: { all: 0, following: 0, mine: 0, public: 0 },
     activeProject: null,
     activeShareKey: "",
@@ -80,6 +81,7 @@
     heroNewBtn: $("#hero-new-btn"),
     emptyNewBtn: $("#empty-new-btn"),
     scrollProgress: $("#scroll-progress"),
+    potdSlot: $("#potd-slot"),
     heroFeature: $("#hero-feature"),
     heroIndexList: $("#hero-index-list"),
     viewGallery: $("#view-gallery"),
@@ -633,6 +635,89 @@
     </div>`;
   }
 
+  function pickProjectOfTheDay(list = []) {
+    const pub = (list || []).filter((p) => p.visibility === "public");
+    if (!pub.length) return null;
+    const playableCover = pub.filter((p) => p.cover && Array.isArray(p.tracks) && p.tracks.some((t) => activeVersion(t)?.url));
+    const playable = pub.filter((p) => Array.isArray(p.tracks) && p.tracks.some((t) => activeVersion(t)?.url));
+    const pool = (playableCover.length ? playableCover : (playable.length ? playable : pub))
+      .slice()
+      .sort((a, b) => String(a.id || "").localeCompare(String(b.id || "")));
+    const d = new Date();
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    let hash = 2166136261;
+    for (let i = 0; i < key.length; i++) {
+      hash ^= key.charCodeAt(i);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+    return pool[hash % pool.length] || pool[0];
+  }
+
+  function renderProjectOfTheDay() {
+    if (!el.potdSlot) return;
+    const p = state.dailyProject;
+    const searching = Boolean(state.feedQuery.trim() || state.feedFilter !== "all");
+    if (!p || searching) {
+      el.potdSlot.hidden = true;
+      el.potdSlot.innerHTML = "";
+      return;
+    }
+    const ownerHandle = p.owner || p.artist || "unknown";
+    const leadTrack = (p.tracks || []).find((t) => activeVersion(t)?.url) || p.tracks?.[0] || null;
+    const leadVer = activeVersion(leadTrack);
+    const hasPlayable = Boolean(leadVer?.url);
+    const isPlayingThis = state.isPlaying && state.playingProject?.id === p.id;
+    const isLoadedThis = state.playingProject?.id === p.id && state.playingSrcUrl;
+    const dateLabel = new Date().toLocaleDateString([], { month: "short", day: "numeric" });
+
+    let waveHtml = "";
+    if (hasPlayable) {
+      const srcPeaks = Array.isArray(leadVer?.peaks) && leadVer.peaks.length >= 16
+        ? leadVer.peaks
+        : Array.from({ length: 16 }, (_, i) => 0.35 + 0.5 * Math.abs(Math.sin(i * 0.55)));
+      const bars = [];
+      const barCount = 16;
+      const cur = isLoadedThis ? (el.audio.currentTime || 0) : 0;
+      const dur = isLoadedThis && Number.isFinite(el.audio.duration) ? el.audio.duration : (leadVer?.duration || 0);
+      const pct = dur > 0 ? cur / dur : 0;
+      for (let i = 0; i < barCount; i++) {
+        const pk = Number(srcPeaks[Math.min(srcPeaks.length - 1, Math.floor((i / barCount) * srcPeaks.length))]) || 0.35;
+        const played = isLoadedThis && (i / barCount) <= pct;
+        bars.push(`<span class="feed-wave-bar${played ? " played" : ""}" style="height:${Math.max(18, Math.round(pk * 100))}%"></span>`);
+      }
+      waveHtml = `<div class="feed-wave" data-feed-play="${esc(p.id)}" role="button" tabindex="-1" aria-label="Preview ${esc(p.title)}">${bars.join("")}</div>`;
+    }
+
+    const playBtnHtml = hasPlayable
+      ? `<button type="button" class="feed-play-btn thumb-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
+      : "";
+
+    const subLine = (p.description || "").trim() || (leadTrack?.title && leadTrack.title !== p.title ? leadTrack.title : "");
+
+    el.potdSlot.hidden = false;
+    el.potdSlot.innerHTML = `<div class="potd-card" data-open-pid="${esc(p.id)}" role="button" tabindex="0">
+      <div class="potd-thumb">
+        ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title.slice(0, 1))}</span>`}
+        ${playBtnHtml}
+      </div>
+      <div class="potd-main">
+        <span class="potd-kicker">Project of the day · ${esc(dateLabel)}</span>
+        <h2 class="potd-title">${esc(p.title)}</h2>
+        ${subLine ? `<p class="potd-sub">${esc(subLine)}</p>` : ""}
+        <div class="potd-meta">
+          <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">@${esc(ownerHandle)}</a>
+          ${p.trackCount > 1 ? `<span>${p.trackCount} tracks</span>` : ""}
+          ${p.totalDuration ? `<span>${fmtTime(p.totalDuration)}</span>` : ""}
+          ${p.commentCount ? `<span>${p.commentCount} feedback</span>` : ""}
+        </div>
+      </div>
+      <div class="potd-end">
+        ${waveHtml}
+        <span class="btn btn-secondary btn-sm">Open</span>
+      </div>
+    </div>`;
+  }
+
   function renderHeroFeature() {
     if (!el.heroFeature) return;
     const featured = state.projects.find((p) => p.visibility === "public" && p.cover)
@@ -681,12 +766,19 @@
   async function fetchGallery() {
     el.projectGrid.setAttribute("aria-busy", "true");
     try {
-      const [projData, profData] = await Promise.all([
+      const needPubPotd = !state.dailyProject && state.view !== "all" && state.view !== "public";
+      const [projData, profData, pubData] = await Promise.all([
         api(`/api/projects?view=${state.view}&user=${encodeURIComponent(state.user)}`),
         api(`/api/profiles?user=${encodeURIComponent(state.user)}`).catch(() => ({ profiles: state.profiles })),
+        needPubPotd ? api(`/api/projects?view=public&user=${encodeURIComponent(state.user)}`).catch(() => null) : Promise.resolve(null),
       ]);
       state.projects = projData.projects || [];
       state.counts = projData.counts || state.counts;
+      if (state.view === "all" || state.view === "public") {
+        state.dailyProject = pickProjectOfTheDay(state.projects);
+      } else if (pubData?.projects) {
+        state.dailyProject = pickProjectOfTheDay(pubData.projects);
+      }
       if (profData?.profiles) state.profiles = profData.profiles;
       renderGallery();
       renderHeroFeature();
@@ -704,6 +796,7 @@
   }
 
   function renderGallery() {
+    renderProjectOfTheDay();
     for (const b of $$(".tab-btn", el.galleryTabs)) {
       b.classList.toggle("active", b.dataset.view === state.view);
     }
@@ -1456,7 +1549,7 @@
         ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>`
         : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
     });
-    $$(".feed-wave", el.projectGrid).forEach((wave) => {
+    $$(".feed-wave").forEach((wave) => {
       const loadedThis = state.playingProject?.id === wave.dataset.feedPlay && state.playingSrcUrl;
       const fd = loadedThis && Number.isFinite(el.audio.duration) ? el.audio.duration : 0;
       const fp = fd > 0 ? (el.audio.currentTime || 0) / fd : 0;
@@ -3201,6 +3294,33 @@
 
   // Hero actions & scroll-linked hairline
   el.heroNewBtn?.addEventListener("click", () => openProjectModal());
+  el.potdSlot?.addEventListener("click", (e) => {
+    const playBtn = e.target.closest("[data-feed-play]");
+    if (playBtn) {
+      e.stopPropagation();
+      const pid = playBtn.dataset.feedPlay;
+      const proj = (state.dailyProject?.id === pid ? state.dailyProject : null)
+        || state.projects.find((p) => p.id === pid);
+      if (!proj) return;
+      if (state.playingProject?.id === pid && state.playingSrcUrl) {
+        if (el.audio.paused) el.audio.play().catch(() => {});
+        else el.audio.pause();
+      } else {
+        const firstPlayable = (proj.tracks || []).find((t) => activeVersion(t)?.url);
+        if (firstPlayable) loadTrackAudio(firstPlayable, true, 0, proj);
+      }
+      return;
+    }
+    if (e.target.closest(".profile-link")) return;
+    const frame = e.target.closest("[data-open-pid]");
+    if (frame) navigate(`#/p/${frame.dataset.openPid}`);
+  });
+  el.potdSlot?.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && !e.target.closest("a, button")) {
+      const frame = e.target.closest("[data-open-pid]");
+      if (frame) { e.preventDefault(); navigate(`#/p/${frame.dataset.openPid}`); }
+    }
+  });
   el.heroFeature?.addEventListener("click", (e) => {
     if (e.target.closest(".profile-link")) return;
     const frame = e.target.closest("[data-open-pid]");

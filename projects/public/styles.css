@@ -166,7 +166,7 @@ main:not([hidden]) .reveal {
 }
 
 .nav-link:hover { color: var(--color-ink); background: var(--color-surface-subtle); }
-.nav-link.active { color: var(--color-ink); font-weight: 600; }
+.nav-link.active { color: var(--color-ink); background: var(--color-surface-subtle); font-weight: 600; }
 
 /* Controls */
 .btn {
@@ -438,12 +438,119 @@ main:not([hidden]) .reveal {
 
 .producers-foot {
   margin-top: 48px;
+  padding-top: 24px;
+  border-top: 1px solid var(--color-border);
 }
 
 .producers-foot .index-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 0 24px;
+}
+
+/* Project of the Day spotlight */
+.potd-slot {
+  margin-bottom: 26px;
+}
+
+.potd-card {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.potd-card:hover {
+  border-color: var(--color-ink);
+  background: var(--color-surface-hover);
+}
+
+.potd-thumb {
+  position: relative;
+  width: 68px;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.potd-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.potd-thumb .thumb-play-btn {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 28px;
+  height: 28px;
+  opacity: 0.9;
+  border-color: var(--color-ink);
+}
+
+.potd-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.potd-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+
+.potd-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.14rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.potd-sub {
+  margin: 0;
+  font-family: var(--font-subtitle);
+  font-weight: 300;
+  font-size: 0.85rem;
+  color: var(--color-ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.potd-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--color-ink-muted);
+}
+
+.potd-end {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .ledger-head {
@@ -475,13 +582,16 @@ main:not([hidden]) .reveal {
   grid-template-columns: 60px minmax(0, 1fr) auto;
   gap: 18px;
   align-items: center;
-  padding: 16px 6px;
+  padding: 15px 12px;
+  margin: 0 -12px;
+  border-radius: var(--radius);
   border-bottom: 1px solid var(--color-border);
   cursor: pointer;
   transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .ledger-row:hover { background: var(--color-surface-hover); border-bottom-color: var(--color-ink); }
+.ledger-row:hover .ledger-thumb { border-color: var(--color-border-strong); }
 
 .ledger-thumb {
   position: relative;
@@ -1893,6 +2003,9 @@ main:not([hidden]) .reveal {
   .pinned-box { grid-template-columns: 60px minmax(0, 1fr); gap: 12px; padding: 14px; }
   .pinned-thumb { width: 60px; }
   .pinned-actions { grid-column: 1 / -1; justify-self: start; }
+  .potd-card { grid-template-columns: 56px minmax(0, 1fr); gap: 12px; padding: 12px; }
+  .potd-thumb { width: 56px; }
+  .potd-end { grid-column: 2; justify-content: space-between; }
   .lower-grid { grid-template-columns: minmax(0, 1fr); }
   .two-col, .link-edit-row { grid-template-columns: minmax(0, 1fr); }
   .wave-bar:nth-child(even) { display: none; }
@@ -1912,7 +2025,7 @@ main:not([hidden]) .reveal {
   .tab-btn { padding: 5px 9px; font-size: 0.78rem; }
   .feature-frame { grid-template-columns: minmax(0, 1fr); align-items: start; }
   .feature-media { width: 140px; }
-  .ledger-row { grid-template-columns: 48px minmax(0, 1fr); gap: 12px; }
+  .ledger-row { grid-template-columns: 48px minmax(0, 1fr); gap: 12px; padding: 13px 8px; margin: 0 -8px; }
   .ledger-thumb { width: 48px; }
   .ledger-end { grid-column: 2; }
   .acct-inline-row { grid-template-columns: minmax(0, 1fr); }
