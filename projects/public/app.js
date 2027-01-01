@@ -529,14 +529,20 @@
 
   function projectCardHtml(p) {
     const ownerHandle = p.owner || p.artist || "unknown";
+    const leadTrack = (p.tracks || []).find((t) => activeVersion(t)?.url) || null;
+    const isPlayingThis = state.isPlaying && state.playingProject?.id === p.id;
+    const playBtnHtml = leadTrack
+      ? `<button type="button" class="feed-play-btn sleeve-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
+      : "";
     return `<div class="project-card" data-pid="${esc(p.id)}" role="button" tabindex="0">
       <div class="sleeve-box">
         ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title)}</span>`}
+        ${playBtnHtml}
       </div>
       <h2 class="card-title">${esc(p.title)}</h2>
       <div class="card-meta">
-        <span><a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">${esc(p.artist)}</a> · ${p.trackCount} ${p.trackCount === 1 ? "track" : "tracks"}${p.totalDuration ? ` · ${fmtTime(p.totalDuration)}` : ""}</span>
-        <span class="vis-pill${p.visibility === "public" ? " public" : ""}">${esc(p.visibility)}</span>
+        <span><a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">@${esc(ownerHandle)}</a> · ${p.trackCount} ${p.trackCount === 1 ? "track" : "tracks"}${p.totalDuration ? ` · ${fmtTime(p.totalDuration)}` : ""}</span>
+        ${p.visibility !== "public" ? `<span class="vis-pill">${esc(p.visibility)}</span>` : ""}
       </div>
     </div>`;
   }
@@ -1437,7 +1443,7 @@
     }
     const pinBtn = $("#pin-comment-ts");
     if (pinBtn && state.pinnedTs === null) pinBtn.textContent = `Pin ${fmtTime(cur)}`;
-    $$(".feed-play-btn", el.projectGrid).forEach((btn) => {
+    $$(".feed-play-btn").forEach((btn) => {
       const playingThis = state.isPlaying && state.playingProject?.id === btn.dataset.feedPlay;
       btn.classList.toggle("is-playing", playingThis);
       btn.innerHTML = playingThis
@@ -2136,30 +2142,45 @@
     const data = state.activeProfileData;
     if (!data) return;
     const { profile: p, projects = [], featuredProject = null, followingList = [] } = data;
-    const metaParts = [
-      `@${p.handle}`,
-      p.location || "",
-      p.gear || "",
-    ].filter(Boolean);
+    const badges = [];
+    if (p.location) {
+      badges.push(`<span class="prof-badge"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0Z"/><circle cx="12" cy="10" r="3"/></svg>${esc(p.location)}</span>`);
+    }
+    if (p.gear) {
+      badges.push(`<span class="prof-badge"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>${esc(p.gear)}</span>`);
+    }
+    const badgesHtml = badges.length ? `<div class="prof-badges">${badges.join("")}</div>` : "";
+
     const linksHtml = (p.links || []).length
       ? `<div class="links-row">${p.links.map((l) => `<a class="ext-pill" href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.label || l.platform)}</a>`).join("")}</div>`
       : "";
 
-    const pinnedHtml = featuredProject
-      ? `<div class="pinned-box" data-open-pid="${esc(featuredProject.id)}" role="button" tabindex="0">
-           <div class="pinned-thumb">
-             ${featuredProject.cover
-               ? `<img src="${esc(featuredProject.cover.url)}" alt="${esc(featuredProject.title)}" />`
-               : `<span class="sleeve-blank">${esc(featuredProject.title.slice(0, 1))}</span>`}
-           </div>
-           <div class="member-info">
-             <span class="pinned-label">Pinned project · ${esc(featuredProject.visibility)}</span>
-             <h3 class="pinned-title">${esc(featuredProject.title)}</h3>
-             <span class="member-stats">${featuredProject.trackCount} ${featuredProject.trackCount === 1 ? "track" : "tracks"}${featuredProject.totalDuration ? ` · ${fmtTime(featuredProject.totalDuration)}` : ""}</span>
-           </div>
-           <span class="btn btn-secondary btn-sm">Listen</span>
-         </div>`
-      : "";
+    let pinnedHtml = "";
+    if (featuredProject) {
+      const pinLead = (featuredProject.tracks || []).find((t) => activeVersion(t)?.url) || null;
+      const pinPlaying = state.isPlaying && state.playingProject?.id === featuredProject.id;
+      const pinPlayBtn = pinLead
+        ? `<button type="button" class="feed-play-btn thumb-play-btn${pinPlaying ? " is-playing" : ""}" data-feed-play="${esc(featuredProject.id)}" aria-label="${pinPlaying ? "Pause" : "Play"} ${esc(featuredProject.title)}">${pinPlaying ? `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
+        : "";
+      const pinSub = (featuredProject.description || "").trim() || (pinLead?.title && pinLead.title !== featuredProject.title ? pinLead.title : "");
+      pinnedHtml = `<div class="pinned-box" data-open-pid="${esc(featuredProject.id)}" role="button" tabindex="0">
+        <div class="pinned-thumb">
+          ${featuredProject.cover
+            ? `<img src="${esc(featuredProject.cover.url)}" alt="${esc(featuredProject.title)}" />`
+            : `<span class="sleeve-blank">${esc(featuredProject.title.slice(0, 1))}</span>`}
+          ${pinPlayBtn}
+        </div>
+        <div class="member-info">
+          <span class="pinned-label">Pinned demo${featuredProject.visibility !== "public" ? ` · ${esc(featuredProject.visibility)}` : ""}</span>
+          <h3 class="pinned-title">${esc(featuredProject.title)}</h3>
+          ${pinSub ? `<p class="pinned-sub">${esc(pinSub)}</p>` : ""}
+          <span class="member-stats">${featuredProject.trackCount} ${featuredProject.trackCount === 1 ? "track" : "tracks"}${featuredProject.totalDuration ? ` · ${fmtTime(featuredProject.totalDuration)}` : ""}</span>
+        </div>
+        <div class="pinned-actions">
+          <span class="btn btn-secondary btn-sm">Open</span>
+        </div>
+      </div>`;
+    }
 
     const tabBody = state.profileTab === "following"
       ? (followingList.length
@@ -2167,21 +2188,24 @@
           : `<div class="empty-state"><p class="empty-title">Not following anyone yet</p><p class="empty-desc">Browse the producer directory to follow pages you like.</p><a href="#/members" class="btn btn-secondary">Browse producers</a></div>`)
       : (projects.length
           ? `<section class="project-grid">${projects.map(projectCardHtml).join("")}</section>`
-          : `<div class="empty-state"><p class="empty-title">${p.isSelf ? "No projects yet" : "No public projects yet"}</p><p class="empty-desc">${p.isSelf ? "Create an untitled folder to start sharing .mp3 demos." : `@${esc(p.handle)} hasn't published a public project yet.`}</p>${p.isSelf ? `<button type="button" class="btn btn-primary" data-prof-action="new-project">New project</button>` : ""}</div>`);
+          : `<div class="empty-state"><p class="empty-title">${p.isSelf ? "No demos yet" : "No public demos yet"}</p><p class="empty-desc">${p.isSelf ? "Post your first .mp3 demo and share a link." : `@${esc(p.handle)} hasn't published a public demo yet.`}</p>${p.isSelf ? `<button type="button" class="btn btn-primary" data-prof-action="new-project">Post demo</button>` : ""}</div>`);
 
     el.profileContent.innerHTML = `
       <section class="prof-hero">
         <div class="avatar-lg avatar-xl">${avatarInner(p, p.handle)}</div>
         <div class="prof-hero-main">
-          <h1 class="prof-display">${esc(p.displayName || p.handle)}</h1>
-          <div class="prof-meta-line">${metaParts.map(esc).join(" · ")}</div>
+          <div class="prof-title-row">
+            <h1 class="prof-display">${esc(p.displayName || p.handle)}</h1>
+            <span class="prof-handle">@${esc(p.handle)}</span>
+          </div>
+          ${badgesHtml}
           ${p.bio ? `<p class="prof-bio">${esc(p.bio)}</p>` : ""}
           ${linksHtml}
           <div class="prof-stats-bar">
-            <span><strong>${p.projectCount}</strong> ${p.projectCount === 1 ? "project" : "projects"}</span>
+            <span><strong>${p.projectCount}</strong> ${p.projectCount === 1 ? "demo" : "demos"}</span>
             <span><strong>${p.trackCount}</strong> ${p.trackCount === 1 ? "track" : "tracks"}</span>
             <span><strong>${p.followerCount}</strong> ${p.followerCount === 1 ? "follower" : "followers"}</span>
-            <span><strong>${p.followingCount}</strong> following</span>
+            <button type="button" class="prof-stat-btn" data-prof-tab="following"><strong>${p.followingCount}</strong> following</button>
           </div>
         </div>
         <div class="prof-hero-actions">
@@ -2195,7 +2219,7 @@
       ${pinnedHtml}
 
       <nav class="prof-tabs" role="tablist" aria-label="Profile sections">
-        <button type="button" class="prof-tab${state.profileTab === "projects" ? " active" : ""}" data-prof-tab="projects">Projects (${projects.length})</button>
+        <button type="button" class="prof-tab${state.profileTab === "projects" ? " active" : ""}" data-prof-tab="projects">Demos (${projects.length})</button>
         <button type="button" class="prof-tab${state.profileTab === "following" ? " active" : ""}" data-prof-tab="following">Following (${followingList.length})</button>
       </nav>
 
@@ -2349,6 +2373,26 @@
   });
 
   el.profileContent.addEventListener("click", async (e) => {
+    const playBtn = e.target.closest("[data-feed-play]");
+    if (playBtn) {
+      e.stopPropagation();
+      const pid = playBtn.dataset.feedPlay;
+      const pool = [
+        ...(state.activeProfileData?.projects || []),
+        ...(state.activeProfileData?.featuredProject ? [state.activeProfileData.featuredProject] : []),
+        ...state.projects,
+      ];
+      const proj = pool.find((p) => p.id === pid);
+      if (!proj) return;
+      if (state.playingProject?.id === pid && state.playingSrcUrl) {
+        if (el.audio.paused) el.audio.play().catch(() => {});
+        else el.audio.pause();
+      } else {
+        const firstPlayable = (proj.tracks || []).find((t) => activeVersion(t)?.url);
+        if (firstPlayable) loadTrackAudio(firstPlayable, true, 0, proj);
+      }
+      return;
+    }
     if (e.target.closest(".profile-link")) return;
     const fb = e.target.closest("[data-follow-handle]");
     if (fb) {
