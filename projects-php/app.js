@@ -682,27 +682,23 @@
     const isPlayingThis = state.isPlaying && state.playingProject?.id === p.id;
 
     const playBtnHtml = hasPlayable
-      ? `<button type="button" class="feed-play-btn thumb-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
+      ? `<button type="button" class="feed-play-btn thumb-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
       : "";
 
     const descText = (p.description || "").trim();
     const fallbackSub = leadTrack
-      ? [leadTrack.title, leadTrack.bpm ? `${leadTrack.bpm} BPM` : "", leadTrack.key || ""].filter(Boolean).join(" · ")
+      ? [leadTrack.title, leadTrack.bpm ? `${leadTrack.bpm} BPM` : "", leadTrack.key || ""].filter(Boolean).join("  ")
       : "";
     const subLine = descText || fallbackSub;
-    const statsParts = [
-      p.trackCount > 1 ? `${p.trackCount} tracks` : (p.trackCount === 1 ? "1 track" : ""),
-      p.totalDuration ? fmtTime(p.totalDuration) : "",
-      p.commentCount ? `${p.commentCount} feedback` : "",
-    ].filter(Boolean);
+    const metaItems = [
+      p.trackCount > 1 ? `<span>${p.trackCount} tracks</span>` : (p.trackCount === 1 ? `<span>1 track</span>` : ""),
+      p.totalDuration ? `<span>${fmtTime(p.totalDuration)}</span>` : "",
+    ].filter(Boolean).join("");
 
     el.potdSlot.hidden = false;
     el.potdSlot.innerHTML = `
       <div class="potd-card" data-open-pid="${esc(p.id)}" role="button" tabindex="0">
-        <div class="potd-box-head">
-          <span class="potd-kicker">Project of the day</span>
-          ${statsParts.length ? `<span class="potd-stats">${esc(statsParts.join(" · "))}</span>` : ""}
-        </div>
+        <span class="potd-kicker">Project of the day</span>
         <div class="potd-body">
           <div class="potd-thumb">
             ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title.slice(0, 1))}</span>`}
@@ -713,6 +709,7 @@
             ${subLine ? `<p class="potd-sub">${esc(subLine)}</p>` : ""}
             <div class="potd-meta">
               <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link potd-handle">@${esc(ownerHandle)}</a>
+              ${metaItems}
             </div>
           </div>
         </div>
