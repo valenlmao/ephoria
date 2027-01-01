@@ -690,15 +690,11 @@
       ? [leadTrack.title, leadTrack.bpm ? `${leadTrack.bpm} BPM` : "", leadTrack.key || ""].filter(Boolean).join("  ")
       : "";
     const subLine = descText || fallbackSub;
-    const metaItems = [
-      p.trackCount > 1 ? `<span>${p.trackCount} tracks</span>` : (p.trackCount === 1 ? `<span>1 track</span>` : ""),
-      p.totalDuration ? `<span>${fmtTime(p.totalDuration)}</span>` : "",
-    ].filter(Boolean).join("");
 
     el.potdSlot.hidden = false;
     el.potdSlot.innerHTML = `
       <div class="potd-card" data-open-pid="${esc(p.id)}" role="button" tabindex="0">
-        <span class="potd-kicker">Project of the day</span>
+        <span class="potd-kicker">PROJECT OF THE DAY</span>
         <div class="potd-body">
           <div class="potd-thumb">
             ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title.slice(0, 1))}</span>`}
@@ -707,10 +703,7 @@
           <div class="potd-main">
             <h2 class="potd-title">${esc(p.title)}</h2>
             ${subLine ? `<p class="potd-sub">${esc(subLine)}</p>` : ""}
-            <div class="potd-meta">
-              <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link potd-handle">@${esc(ownerHandle)}</a>
-              ${metaItems}
-            </div>
+            <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link potd-handle">@${esc(ownerHandle)}</a>
           </div>
         </div>
       </div>

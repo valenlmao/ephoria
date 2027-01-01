@@ -287,7 +287,6 @@ main:not([hidden]) .reveal {
 .time-readout,
 .track-dur,
 .tab-count,
-.potd-meta,
 .prof-stats-bar,
 .ledger-row-meta {
   font-variant-numeric: tabular-nums;
@@ -480,10 +479,10 @@ main:not([hidden]) .reveal {
 .potd-card {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 22px;
+  gap: 14px;
+  padding: 20px 22px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius);
   background: var(--color-surface);
   cursor: pointer;
   transition: border-color 0.15s ease;
@@ -494,33 +493,27 @@ main:not([hidden]) .reveal {
 }
 
 .potd-kicker {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  padding: 4px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--color-ink);
-  color: var(--color-bg);
   font-family: var(--font-mono);
-  font-size: 0.68rem;
+  font-size: 0.74rem;
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  color: var(--color-ink-secondary);
   line-height: 1.2;
 }
 
 .potd-body {
   display: grid;
-  grid-template-columns: 160px minmax(0, 1fr);
-  gap: 24px;
+  grid-template-columns: 156px minmax(0, 1fr);
+  gap: 22px;
   align-items: center;
 }
 
 .potd-thumb {
   position: relative;
-  width: 160px;
+  width: 156px;
   aspect-ratio: 1 / 1;
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   border: 1px solid var(--color-border);
   background: var(--color-surface-subtle);
   overflow: hidden;
@@ -544,12 +537,12 @@ main:not([hidden]) .reveal {
 
 .potd-thumb .thumb-play-btn {
   position: absolute;
-  right: 10px;
-  bottom: 10px;
-  inset: auto 10px 10px auto;
+  right: 9px;
+  bottom: 9px;
+  inset: auto 9px 9px auto;
   margin: 0;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   opacity: 0.94;
   border-color: var(--color-ink);
 }
@@ -564,15 +557,16 @@ main:not([hidden]) .reveal {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 6px;
 }
 
 .potd-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(1.3rem, 2.3vw, 1.7rem);
+  font-size: clamp(1.28rem, 2.3vw, 1.65rem);
   font-weight: 700;
-  letter-spacing: -0.028em;
+  letter-spacing: -0.025em;
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
@@ -591,31 +585,17 @@ main:not([hidden]) .reveal {
   overflow: hidden;
 }
 
-.potd-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-  margin-top: 4px;
-  font-family: var(--font-mono);
-  font-size: 0.76rem;
-  color: var(--color-ink-muted);
-}
-
 .potd-handle {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-subtle);
-  color: var(--color-ink);
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
   font-weight: 500;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  color: var(--color-ink);
 }
 
 .potd-handle:hover {
-  background: var(--color-ink);
-  color: var(--color-bg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* SoundCloud-style curated horizontal shelves */
