@@ -14,6 +14,7 @@
     sort: "latest",
     feedQuery: "",
     feedFilter: "all",
+    feedLayout: load("ephoria_feed_layout", "cards") === "list" ? "list" : "cards",
     projects: [],
     dailyProject: null,
     counts: { all: 0, following: 0, mine: 0, public: 0 },
@@ -82,6 +83,7 @@
     emptyNewBtn: $("#empty-new-btn"),
     scrollProgress: $("#scroll-progress"),
     potdSlot: $("#potd-slot"),
+    feedShelves: $("#feed-shelves"),
     heroFeature: $("#hero-feature"),
     heroIndexList: $("#hero-index-list"),
     viewGallery: $("#view-gallery"),
@@ -91,6 +93,7 @@
     viewDm: $("#view-dm"),
     galleryTabs: $("#gallery-tabs"),
     feedSort: $("#feed-sort"),
+    feedLayoutTabs: $("#feed-layout-tabs"),
     feedSearch: $("#feed-search"),
     feedChips: $("#feed-chips"),
     feedResultCount: $("#feed-result-count"),
@@ -720,6 +723,79 @@
     </div>`;
   }
 
+  function shelfCardHtml(p) {
+    const ownerHandle = p.owner || p.artist || "unknown";
+    const leadTrack = (p.tracks || []).find((t) => activeVersion(t)?.url) || null;
+    const isPlayingThis = state.isPlaying && state.playingProject?.id === p.id;
+    const playBtnHtml = leadTrack
+      ? `<button type="button" class="feed-play-btn shelf-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
+      : "";
+    const countPill = p.trackCount > 1 ? `<span class="shelf-count-pill">${p.trackCount} tracks</span>` : "";
+    return `<div class="shelf-card" data-pid="${esc(p.id)}" role="button" tabindex="0">
+      <div class="shelf-cover">
+        ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title)}</span>`}
+        ${countPill}
+        ${playBtnHtml}
+      </div>
+      <div class="shelf-meta">
+        <h3 class="shelf-title">${esc(p.title)}</h3>
+        <div class="shelf-sub"><a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">@${esc(ownerHandle)}</a>${p.totalDuration ? ` · ${fmtTime(p.totalDuration)}` : ""}</div>
+      </div>
+    </div>`;
+  }
+
+  function renderFeedShelves() {
+    if (!el.feedShelves) return;
+    const isFiltering = Boolean(state.feedQuery.trim() || state.feedFilter !== "all");
+    if (state.view !== "all" || isFiltering || !state.projects.length) {
+      el.feedShelves.hidden = true;
+      el.feedShelves.innerHTML = "";
+      return;
+    }
+
+    const shelves = [];
+    const playable = state.projects.filter((p) => Array.isArray(p.tracks) && p.tracks.some((t) => activeVersion(t)?.url));
+    const freshPool = (playable.length >= 2 ? playable : state.projects).slice(0, 12);
+    if (freshPool.length >= 2) {
+      shelves.push({ title: "Fresh Releases", items: freshPool });
+    }
+
+    const discussed = state.projects
+      .filter((p) => (p.commentCount || 0) > 0)
+      .slice()
+      .sort((a, b) => (b.commentCount || 0) - (a.commentCount || 0) || new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))
+      .slice(0, 12);
+    if (discussed.length >= 2) {
+      shelves.push({ title: "Most Feedback", items: discussed });
+    } else {
+      const multi = state.projects.filter((p) => (p.trackCount || 0) > 1).slice(0, 12);
+      const sameAsFresh = multi.length === freshPool.length && multi.every((m, idx) => m.id === freshPool[idx]?.id);
+      if (multi.length >= 2 && !sameAsFresh) {
+        shelves.push({ title: "Multi-Track Projects", items: multi });
+      }
+    }
+
+    if (!shelves.length) {
+      el.feedShelves.hidden = true;
+      el.feedShelves.innerHTML = "";
+      return;
+    }
+
+    el.feedShelves.hidden = false;
+    el.feedShelves.innerHTML = shelves.map((sh) => `
+      <div class="shelf-block">
+        <div class="shelf-head">
+          <h2 class="shelf-heading">${esc(sh.title)}</h2>
+          <div class="shelf-nav">
+            <button type="button" class="shelf-nav-btn" data-shelf-dir="-1" aria-label="Scroll ${esc(sh.title)} left">‹</button>
+            <button type="button" class="shelf-nav-btn" data-shelf-dir="1" aria-label="Scroll ${esc(sh.title)} right">›</button>
+          </div>
+        </div>
+        <div class="shelf-track">${sh.items.map(shelfCardHtml).join("")}</div>
+      </div>
+    `).join("");
+  }
+
   function renderHeroFeature() {
     if (!el.heroFeature) return;
     const featured = state.projects.find((p) => p.visibility === "public" && p.cover)
@@ -799,8 +875,12 @@
 
   function renderGallery() {
     renderProjectOfTheDay();
+    renderFeedShelves();
     for (const b of $$(".tab-btn", el.galleryTabs)) {
       b.classList.toggle("active", b.dataset.view === state.view);
+    }
+    for (const b of $$(".tab-btn", el.feedLayoutTabs)) {
+      b.classList.toggle("active", b.dataset.layout === state.feedLayout);
     }
     for (const chip of $$(".feed-chip", el.feedChips)) {
       chip.classList.toggle("active", chip.dataset.feedFilter === state.feedFilter);
@@ -867,7 +947,13 @@
     } else if (state.sort === "tracks") {
       list.sort((a, b) => (b.trackCount || 0) - (a.trackCount || 0) || new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
     }
-    el.projectGrid.innerHTML = list.map(projectLedgerRowHtml).join("");
+    if (state.feedLayout === "cards") {
+      el.projectGrid.className = "project-grid feed-cards-grid";
+      el.projectGrid.innerHTML = list.map(projectCardHtml).join("");
+    } else {
+      el.projectGrid.className = "project-ledger";
+      el.projectGrid.innerHTML = list.map(projectLedgerRowHtml).join("");
+    }
   }
 
   // Project Listening Page ([untitled])
@@ -2559,6 +2645,49 @@
     if (!chip) return;
     state.feedFilter = chip.dataset.feedFilter || "all";
     renderGallery();
+  });
+  el.feedLayoutTabs?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-layout]");
+    if (!btn) return;
+    state.feedLayout = btn.dataset.layout === "list" ? "list" : "cards";
+    save("ephoria_feed_layout", state.feedLayout);
+    renderGallery();
+  });
+  el.feedShelves?.addEventListener("click", (e) => {
+    const navBtn = e.target.closest("[data-shelf-dir]");
+    if (navBtn) {
+      const block = navBtn.closest(".shelf-block");
+      const track = $(".shelf-track", block);
+      if (track) {
+        const dir = Number(navBtn.dataset.shelfDir) || 1;
+        track.scrollBy({ left: dir * Math.max(240, track.clientWidth * 0.72), behavior: "smooth" });
+      }
+      return;
+    }
+    const playBtn = e.target.closest("[data-feed-play]");
+    if (playBtn) {
+      e.stopPropagation();
+      const pid = playBtn.dataset.feedPlay;
+      const proj = state.projects.find((p) => p.id === pid);
+      if (!proj) return;
+      if (state.playingProject?.id === pid && state.playingSrcUrl) {
+        if (el.audio.paused) el.audio.play().catch(() => {});
+        else el.audio.pause();
+      } else {
+        const firstPlayable = (proj.tracks || []).find((t) => activeVersion(t)?.url);
+        if (firstPlayable) loadTrackAudio(firstPlayable, true, 0, proj);
+      }
+      return;
+    }
+    if (e.target.closest(".profile-link")) return;
+    const card = e.target.closest(".shelf-card");
+    if (card) navigate(`#/p/${card.dataset.pid}`);
+  });
+  el.feedShelves?.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && !e.target.closest("a, button")) {
+      const card = e.target.closest(".shelf-card");
+      if (card) { e.preventDefault(); navigate(`#/p/${card.dataset.pid}`); }
+    }
   });
   el.projectGrid.addEventListener("click", (e) => {
     const playBtn = e.target.closest("[data-feed-play]");
