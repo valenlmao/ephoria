@@ -431,6 +431,7 @@
     return false;
   }
 
+  let syncShaderColors = () => {};
   function applyTheme(t) {
     state.theme = t === "dark" ? "dark" : "light";
     document.documentElement.setAttribute("data-theme", state.theme);
@@ -438,6 +439,7 @@
       state.pipWindow.document.documentElement.setAttribute("data-theme", state.theme);
     }
     save("ephoria_proj_theme", state.theme);
+    syncShaderColors();
   }
 
   function activeTrack() {
@@ -3468,9 +3470,245 @@
   });
   setInterval(syncNewYearFeature, 30000);
 
+  function initAmbientShader() {
+    const canvas = $("#ambient-shader");
+    if (!canvas) return;
+    const gl = canvas.getContext("webgl", { alpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power" })
+      || canvas.getContext("experimental-webgl", { alpha: true, antialias: false });
+    if (!gl) return;
+
+    const vertSrc = `
+      attribute vec2 a_pos;
+      void main() {
+        gl_Position = vec4(a_pos, 0.0, 1.0);
+      }
+    `;
+
+    const fragSrc = `
+      precision mediump float;
+      uniform vec2 u_res;
+      uniform float u_time;
+      uniform vec2 u_mouse;
+      uniform float u_energy;
+      uniform vec3 u_bg;
+      uniform vec3 u_ink;
+
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+        for (int i = 0; i < 3; i++) {
+          v += a * vnoise(p);
+          p = rot * p * 2.02;
+          a *= 0.5;
+        }
+        return v;
+      }
+
+      void main() {
+        vec2 st = gl_FragCoord.xy / u_res.xy;
+        float aspect = u_res.x / max(1.0, u_res.y);
+        vec2 uv = (st - 0.5) * vec2(aspect, 1.0);
+        vec2 m = (u_mouse - 0.5) * vec2(aspect, 1.0);
+
+        float t = u_time * (0.28 + u_energy * 0.45);
+        float dMouse = length(uv - m);
+        float ripple = sin(dMouse * 14.0 - u_time * 1.4) * exp(-dMouse * 2.4) * (0.12 + u_energy * 0.25);
+
+        vec2 warp = vec2(
+          fbm(uv * 1.85 + vec2(t * 0.14, -t * 0.09)),
+          fbm(uv * 1.85 + vec2(-t * 0.11, t * 0.13) + 4.2)
+        );
+
+        float wave1 = sin((uv.x * 2.2 + uv.y * 1.1) * 3.1 + t * 0.6 + warp.x * 3.2);
+        float wave2 = cos((uv.y * 2.4 - uv.x * 0.9) * 2.7 - t * 0.45 + warp.y * 3.0);
+        float field = (warp.x + warp.y) * 2.8 + (wave1 + wave2) * 0.45 + ripple;
+
+        // Crisp topographic acoustic contour hairlines
+        float band = abs(fract(field * 2.2) - 0.5);
+        float line = 1.0 - smoothstep(0.015, 0.075, band);
+
+        // Soft secondary harmonic groove
+        float fineBand = abs(fract(field * 4.4 + 0.25) - 0.5);
+        float fineLine = (1.0 - smoothstep(0.01, 0.05, fineBand)) * 0.35;
+
+        // Calm edge vignette so center text stays effortless to read
+        float rad = length(uv);
+        float mask = smoothstep(1.35, 0.2, rad);
+        float dither = (hash(gl_FragCoord.xy + fract(u_time) * 17.0) - 0.5) * 0.008;
+
+        float strength = (0.048 + u_energy * 0.052) * mask;
+        float mixAmt = clamp((line + fineLine) * strength + dither, 0.0, 0.14);
+        vec3 col = mix(u_bg, u_ink, mixAmt);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `;
+
+    function compile(type, src) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        gl.deleteShader(sh);
+        return null;
+      }
+      return sh;
+    }
+
+    const vs = compile(gl.VERTEX_SHADER, vertSrc);
+    const fs = compile(gl.FRAGMENT_SHADER, fragSrc);
+    if (!vs || !fs) return;
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const posLoc = gl.getAttribLocation(prog, "a_pos");
+    gl.enableVertexAttribArray(posLoc);
+    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+    const uRes = gl.getUniformLocation(prog, "u_res");
+    const uTime = gl.getUniformLocation(prog, "u_time");
+    const uMouse = gl.getUniformLocation(prog, "u_mouse");
+    const uEnergy = gl.getUniformLocation(prog, "u_energy");
+    const uBg = gl.getUniformLocation(prog, "u_bg");
+    const uInk = gl.getUniformLocation(prog, "u_ink");
+
+    function parseColorVec(str, fallback) {
+      const s = String(str || "").trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(s)) {
+        return [
+          parseInt(s.slice(1, 3), 16) / 255,
+          parseInt(s.slice(3, 5), 16) / 255,
+          parseInt(s.slice(5, 7), 16) / 255,
+        ];
+      }
+      const m = s.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      if (m) return [Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255];
+      return fallback;
+    }
+
+    let bgVec = [0.976, 0.976, 0.976];
+    let inkVec = [0.067, 0.067, 0.067];
+
+    function refreshColors() {
+      const cs = getComputedStyle(document.documentElement);
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      bgVec = parseColorVec(cs.getPropertyValue("--color-bg"), isDark ? [0.051, 0.051, 0.051] : [0.976, 0.976, 0.976]);
+      inkVec = parseColorVec(cs.getPropertyValue("--color-ink"), isDark ? [0.961, 0.961, 0.961] : [0.067, 0.067, 0.067]);
+      gl.uniform3fv(uBg, bgVec);
+      gl.uniform3fv(uInk, inkVec);
+    }
+
+    let targetMouse = [0.5, 0.4];
+    let smoothMouse = [0.5, 0.4];
+    let smoothEnergy = 0;
+    let rafId = 0;
+    const startTs = performance.now();
+
+    function resize() {
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+      const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+        gl.viewport(0, 0, w, h);
+        gl.uniform2f(uRes, w, h);
+      }
+    }
+
+    function currentAudioEnergy(nowSec) {
+      if (!state.isPlaying || !state.playingSrcUrl) return 0;
+      const tr = (state.playingProject?.tracks || []).find((t) => t.id === state.playingTrackId);
+      const ver = activeVersion(tr);
+      const peaks = ver?.peaks;
+      const dur = Number.isFinite(el.audio.duration) && el.audio.duration > 0 ? el.audio.duration : (ver?.duration || 0);
+      if (Array.isArray(peaks) && peaks.length && dur > 0) {
+        const ratio = Math.max(0, Math.min(0.999, (el.audio.currentTime || 0) / dur));
+        const idx = Math.floor(ratio * peaks.length);
+        return Math.min(1, Math.max(0.15, Number(peaks[idx]) || 0.4));
+      }
+      return 0.35 + 0.25 * Math.sin(nowSec * 3.2);
+    }
+
+    function drawFrame(now) {
+      const t = (now - startTs) * 0.001;
+      smoothMouse[0] += (targetMouse[0] - smoothMouse[0]) * 0.06;
+      smoothMouse[1] += (targetMouse[1] - smoothMouse[1]) * 0.06;
+      const targetEnergy = currentAudioEnergy(t);
+      smoothEnergy += (targetEnergy - smoothEnergy) * 0.1;
+
+      gl.uniform1f(uTime, t);
+      gl.uniform2f(uMouse, smoothMouse[0], smoothMouse[1]);
+      gl.uniform1f(uEnergy, smoothEnergy);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+
+    function loop(now) {
+      if (document.hidden || reducedMotion?.matches) {
+        rafId = 0;
+        return;
+      }
+      drawFrame(now);
+      rafId = window.requestAnimationFrame(loop);
+    }
+
+    syncShaderColors = () => {
+      refreshColors();
+      if (reducedMotion?.matches || document.hidden) drawFrame(performance.now());
+    };
+
+    window.addEventListener("pointermove", (e) => {
+      targetMouse = [
+        Math.max(0, Math.min(1, e.clientX / Math.max(1, window.innerWidth))),
+        Math.max(0, Math.min(1, 1 - e.clientY / Math.max(1, window.innerHeight))),
+      ];
+    }, { passive: true });
+
+    window.addEventListener("resize", () => {
+      resize();
+      if (reducedMotion?.matches) drawFrame(performance.now());
+    }, { passive: true });
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && !reducedMotion?.matches && !rafId) {
+        rafId = window.requestAnimationFrame(loop);
+      }
+    });
+
+    resize();
+    refreshColors();
+    drawFrame(performance.now());
+    if (!reducedMotion?.matches) {
+      rafId = window.requestAnimationFrame(loop);
+    }
+  }
+
   // Boot
   (async () => {
     applyTheme(state.theme);
+    initAmbientShader();
     applyVolume(state.volume, false);
     syncNewYearFeature();
     await loadSession();
