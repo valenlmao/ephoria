@@ -961,6 +961,12 @@ main:not([hidden]) .reveal {
   border-bottom: none;
 }
 
+.follow-modal-avatar {
+  width: 36px;
+  height: 36px;
+  font-size: 0.78rem;
+}
+
 .follow-modal-info {
   min-width: 0;
   display: flex;

@@ -2359,7 +2359,7 @@
       const isSelf = (m.handle || "").toLowerCase() === meKey;
       return `
         <div class="follow-modal-row">
-          <a href="#/u/${encodeURIComponent(m.handle)}" class="post-avatar profile-link" style="width:36px;height:36px;font-size:0.78rem;" aria-label="${esc(m.displayName || m.handle)}">${avatarInner(m, m.handle)}</a>
+          <a href="#/u/${encodeURIComponent(m.handle)}" class="avatar-lg follow-modal-avatar profile-link" aria-label="${esc(m.displayName || m.handle)}">${avatarInner(m, m.handle)}</a>
           <div class="follow-modal-info">
             <a href="#/u/${encodeURIComponent(m.handle)}" class="follow-modal-name profile-link">${esc(m.displayName || m.handle)}</a>
             <a href="#/u/${encodeURIComponent(m.handle)}" class="follow-modal-handle profile-link">@${esc(m.handle)}</a>
