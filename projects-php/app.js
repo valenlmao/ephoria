@@ -682,8 +682,9 @@
     const isPlayingThis = state.isPlaying && state.playingProject?.id === p.id;
 
     const playBtnHtml = hasPlayable
-      ? `<button type="button" class="feed-play-btn thumb-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
+      ? `<button type="button" class="feed-play-btn shelf-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
       : "";
+    const countPill = p.trackCount > 1 ? `<span class="shelf-count-pill">${p.trackCount} tracks</span>` : "";
 
     const descText = (p.description || "").trim();
     const fallbackSub = leadTrack
@@ -693,17 +694,20 @@
 
     el.potdSlot.hidden = false;
     el.potdSlot.innerHTML = `
-      <div class="potd-card" data-open-pid="${esc(p.id)}" role="button" tabindex="0">
-        <span class="potd-kicker">PROJECT OF THE DAY</span>
-        <div class="potd-body">
-          <div class="potd-thumb">
-            ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title.slice(0, 1))}</span>`}
+      <div class="shelf-block">
+        <div class="shelf-head">
+          <h2 class="shelf-heading">Project of the Day</h2>
+        </div>
+        <div class="potd-row" data-open-pid="${esc(p.id)}" role="button" tabindex="0">
+          <div class="shelf-cover potd-cover">
+            ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title)}</span>`}
+            ${countPill}
             ${playBtnHtml}
           </div>
-          <div class="potd-main">
-            <h2 class="potd-title">${esc(p.title)}</h2>
+          <div class="potd-info">
+            <h3 class="potd-title">${esc(p.title)}</h3>
             ${subLine ? `<p class="potd-sub">${esc(subLine)}</p>` : ""}
-            <a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link potd-handle">@${esc(ownerHandle)}</a>
+            <div class="shelf-sub"><a href="#/u/${encodeURIComponent(ownerHandle)}" class="profile-link">@${esc(ownerHandle)}</a></div>
           </div>
         </div>
       </div>

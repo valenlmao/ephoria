@@ -473,87 +473,30 @@ main:not([hidden]) .reveal {
 
 /* Project of the Day spotlight */
 .potd-slot {
-  margin-bottom: 34px;
+  margin-bottom: 32px;
 }
 
-.potd-card {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 20px 22px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-  cursor: pointer;
-  transition: border-color 0.15s ease;
-}
-
-.potd-card:hover {
-  border-color: var(--color-ink);
-}
-
-.potd-kicker {
-  font-family: var(--font-mono);
-  font-size: 0.74rem;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-ink-secondary);
-  line-height: 1.2;
-}
-
-.potd-body {
+.potd-row {
   display: grid;
-  grid-template-columns: 156px minmax(0, 1fr);
-  gap: 22px;
+  grid-template-columns: 184px minmax(0, 1fr);
+  gap: 20px;
   align-items: center;
+  cursor: pointer;
 }
 
-.potd-thumb {
-  position: relative;
-  width: 156px;
-  aspect-ratio: 1 / 1;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface-subtle);
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition: border-color 0.15s ease;
+.potd-cover {
+  width: 184px;
 }
 
-.potd-card:hover .potd-thumb {
-  border-color: var(--color-border-strong);
-}
-
-.potd-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.potd-thumb .thumb-play-btn {
-  position: absolute;
-  right: 9px;
-  bottom: 9px;
-  inset: auto 9px 9px auto;
-  margin: 0;
-  width: 34px;
-  height: 34px;
-  opacity: 0.94;
+.potd-row:hover .shelf-cover {
   border-color: var(--color-ink);
 }
 
-.potd-card:hover .potd-thumb .thumb-play-btn,
-.potd-thumb .thumb-play-btn:focus-visible,
-.potd-thumb .thumb-play-btn.is-playing {
+.potd-row:hover .shelf-play-btn {
   opacity: 1;
 }
 
-.potd-main {
+.potd-info {
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -564,10 +507,10 @@ main:not([hidden]) .reveal {
 .potd-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(1.28rem, 2.3vw, 1.65rem);
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.15;
+  font-size: clamp(1.12rem, 2vw, 1.32rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
@@ -575,27 +518,14 @@ main:not([hidden]) .reveal {
   margin: 0;
   font-family: var(--font-subtitle);
   font-weight: 300;
-  font-size: 0.94rem;
-  line-height: 1.5;
+  font-size: 0.9rem;
+  line-height: 1.48;
   color: var(--color-ink-secondary);
   max-width: 54ch;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-.potd-handle {
-  margin-top: 2px;
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  font-weight: 500;
-  color: var(--color-ink);
-}
-
-.potd-handle:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 /* SoundCloud-style curated horizontal shelves */
@@ -2316,9 +2246,8 @@ main:not([hidden]) .reveal {
   .pinned-box { grid-template-columns: 60px minmax(0, 1fr); gap: 12px; padding: 14px; }
   .pinned-thumb { width: 60px; }
   .pinned-actions { grid-column: 1 / -1; justify-self: start; }
-  .potd-card { padding: 16px; gap: 14px; }
-  .potd-body { grid-template-columns: 120px minmax(0, 1fr); gap: 16px; }
-  .potd-thumb { width: 120px; }
+  .potd-row { grid-template-columns: 152px minmax(0, 1fr); gap: 16px; }
+  .potd-cover { width: 152px; }
   .lower-grid { grid-template-columns: minmax(0, 1fr); }
   .two-col, .link-edit-row { grid-template-columns: minmax(0, 1fr); }
   .wave-bar:nth-child(even) { display: none; }
@@ -2338,9 +2267,8 @@ main:not([hidden]) .reveal {
   .tab-btn { padding: 5px 9px; font-size: 0.78rem; }
   .feature-frame { grid-template-columns: minmax(0, 1fr); align-items: start; }
   .feature-media { width: 140px; }
-  .potd-card { padding: 14px; gap: 12px; }
-  .potd-body { grid-template-columns: 96px minmax(0, 1fr); gap: 14px; align-items: start; }
-  .potd-thumb { width: 96px; }
+  .potd-row { grid-template-columns: 120px minmax(0, 1fr); gap: 14px; align-items: start; }
+  .potd-cover { width: 120px; }
   .ledger-row { grid-template-columns: 48px minmax(0, 1fr); gap: 12px; padding: 13px 8px; margin: 0 -8px; }
   .ledger-thumb { width: 48px; }
   .ledger-end { grid-column: 2; }
