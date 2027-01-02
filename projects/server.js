@@ -19,6 +19,13 @@ for (const dir of [DATA_DIR, UPLOADS_DIR, PUBLIC_DIR]) {
 }
 
 app.use(express.json({ limit: "2mb" }));
+app.use((req, _res, next) => {
+  if (req.method === "POST") {
+    const ov = String(req.headers["x-http-method-override"] || "").trim().toUpperCase();
+    if (ov === "PATCH" || ov === "DELETE") req.method = ov;
+  }
+  next();
+});
 
 // Real Account & Session Engine (Node built-in crypto: scrypt + SHA-256 hashed session tokens)
 const ACCOUNTS_PATH = path.join(DATA_DIR, "accounts.json");
@@ -705,13 +712,30 @@ function writeMessages(data) {
   writeJsonAtomic(MESSAGES_PATH, data);
 }
 
+function splitContributorsList(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw !== "string") return [];
+  const items = [];
+  let cur = "";
+  let depth = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === "(") depth += 1;
+    else if (ch === ")" && depth > 0) depth -= 1;
+    if (depth === 0 && (ch === "," || ch === ";" || ch === "\n")) {
+      if (cur.trim()) items.push(cur.trim());
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur.trim()) items.push(cur.trim());
+  return items;
+}
+
 function parseContributorsWithRoles(raw, ownerHandle) {
   const ownerKey = (ownerHandle || "").toLowerCase();
-  const arr = Array.isArray(raw)
-    ? raw
-    : typeof raw === "string"
-      ? raw.split(",").map((s) => s.trim())
-      : [];
+  const arr = splitContributorsList(raw);
   const out = [];
   const roles = {};
   const seen = new Set();
@@ -722,12 +746,16 @@ function parseContributorsWithRoles(raw, ownerHandle) {
     let role = "";
     const mParen = str.match(/^@?([a-zA-Z0-9._-]{1,32})\s*\(([^)]+)\)\s*$/);
     const mColon = str.match(/^@?([a-zA-Z0-9._-]{1,32})\s*:\s*(.+)$/);
+    const mDash = str.match(/^@?([a-zA-Z0-9._-]{1,32})\s+-\s+(.+)$/);
     if (mParen) {
       handlePart = mParen[1];
       role = sanitizeText(mParen[2], 32);
     } else if (mColon) {
       handlePart = mColon[1];
       role = sanitizeText(mColon[2], 32);
+    } else if (mDash) {
+      handlePart = mDash[1];
+      role = sanitizeText(mDash[2], 32);
     }
     const h = sanitizeHandle(handlePart.replace(/^@+/, ""), "");
     const key = h.toLowerCase();

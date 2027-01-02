@@ -792,15 +792,39 @@ function write_messages(array $data): void {
     write_json_atomic($DATA_DIR . '/messages.json', $data);
 }
 
+function split_contributors_list($raw): array {
+    if (is_array($raw)) return $raw;
+    if (!is_string($raw)) return [];
+    $items = [];
+    $cur = '';
+    $depth = 0;
+    $len = strlen($raw);
+    for ($i = 0; $i < $len; $i++) {
+        $ch = $raw[$i];
+        if ($ch === '(') {
+            $depth++;
+        } elseif ($ch === ')' && $depth > 0) {
+            $depth--;
+        }
+        if ($depth === 0 && ($ch === ',' || $ch === ';' || $ch === "\n")) {
+            if (trim($cur) !== '') $items[] = trim($cur);
+            $cur = '';
+            continue;
+        }
+        $cur .= $ch;
+    }
+    if (trim($cur) !== '') $items[] = trim($cur);
+    return $items;
+}
+
 function parse_contributors_with_roles($raw, string $ownerHandle): array {
     $ownerKey = strtolower($ownerHandle);
-    $arr = is_array($raw)
-        ? $raw
-        : (is_string($raw) ? array_map('trim', explode(',', $raw)) : []);
+    $arr = split_contributors_list($raw);
     $out = [];
     $roles = [];
     $seen = [];
     foreach ($arr as $item) {
+        if (!is_scalar($item)) continue;
         $str = trim((string)$item);
         if ($str === '') continue;
         $role = '';
@@ -809,6 +833,9 @@ function parse_contributors_with_roles($raw, string $ownerHandle): array {
             $handlePart = $m[1];
             $role = sanitize_text($m[2], 32);
         } elseif (preg_match('/^@?([a-zA-Z0-9._-]{1,32})\s*:\s*(.+)$/u', $str, $m)) {
+            $handlePart = $m[1];
+            $role = sanitize_text($m[2], 32);
+        } elseif (preg_match('/^@?([a-zA-Z0-9._-]{1,32})\s+-\s+(.+)$/u', $str, $m)) {
             $handlePart = $m[1];
             $role = sanitize_text($m[2], 32);
         }
@@ -888,6 +915,7 @@ function summarize_project(array $project, ?array $modData = null): array {
     $cleanRoles = [];
     if (is_array($project['contributorRoles'] ?? null)) {
         foreach ($project['contributorRoles'] as $k => $r) {
+            if (!is_scalar($r)) continue;
             $cr = censor_text((string)$r);
             if ($cr !== '') $cleanRoles[strtolower((string)$k)] = $cr;
         }
@@ -1031,6 +1059,10 @@ function build_profile_summary(array $profile, array $allProfiles, array $allPro
 // ============================================================================
 
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+if ($method === 'POST') {
+    $ov = strtoupper(trim((string)($_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? '')));
+    if ($ov === 'PATCH' || $ov === 'DELETE') $method = $ov;
+}
 $path = (string)parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 $apiPos = strpos($path, '/api/');
 if ($apiPos !== false && $apiPos > 0) {
@@ -1351,11 +1383,15 @@ if (preg_match('#^/api/projects/([^/]+)$#', $path, $m)) {
         if (isset($b['allowDownload']) && is_bool($b['allowDownload'])) $proj['allowDownload'] = $b['allowDownload'];
         $newlyTagged = [];
         if (array_key_exists('contributors', $b)) {
-            $prevSet = array_map('strtolower', $proj['contributors'] ?? []);
-            $parsedContrib = parse_contributors_with_roles($b['contributors'], (string)$proj['owner']);
+            $existingContribs = is_array($proj['contributors'] ?? null) ? $proj['contributors'] : [];
+            $prevSet = [];
+            foreach ($existingContribs as $ec) {
+                if (is_scalar($ec)) $prevSet[] = strtolower((string)$ec);
+            }
+            $parsedContrib = parse_contributors_with_roles($b['contributors'], (string)($proj['owner'] ?? ''));
             $next = $parsedContrib['contributors'];
             foreach ($next as $ch) {
-                if (!in_array(strtolower($ch), $prevSet, true)) $newlyTagged[] = $ch;
+                if (!in_array(strtolower((string)$ch), $prevSet, true)) $newlyTagged[] = $ch;
             }
             $proj['contributors'] = $next;
             $proj['contributorRoles'] = $parsedContrib['roles'];
@@ -1380,8 +1416,10 @@ if (preg_match('#^/api/projects/([^/]+)$#', $path, $m)) {
         }
         $proj['updatedAt'] = iso_now();
         write_db($db);
+        $actorHandle = (string)($u['handle'] ?? '');
+        $projTitle = (string)($proj['title'] ?? 'project');
         foreach ($newlyTagged as $ch) {
-            add_notification($ch, $u['handle'], 'contributor', '@' . $u['handle'] . ' tagged you as a contributor', $proj['title'], '#/p/' . $proj['id']);
+            add_notification((string)$ch, $actorHandle, 'contributor', '@' . $actorHandle . ' tagged you as a contributor', $projTitle, '#/p/' . $proj['id']);
         }
         json_out(200, ['project' => summarize_project($proj)]);
     }

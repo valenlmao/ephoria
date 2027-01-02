@@ -415,8 +415,14 @@
     return false;
   }
   async function api(url, opts = {}) {
-    const res = await fetch(url, { credentials: "same-origin", ...opts });
-    const data = await res.json().catch(() => ({}));
+    let res = await fetch(url, { credentials: "same-origin", ...opts });
+    let data = await res.json().catch(() => ({}));
+    const reqMethod = String(opts.method || "GET").toUpperCase();
+    if (!res.ok && (reqMethod === "PATCH" || reqMethod === "DELETE") && (res.status === 405 || (res.status === 403 && !data.error))) {
+      const retryHeaders = { ...(opts.headers || {}), "X-HTTP-Method-Override": reqMethod };
+      res = await fetch(url, { credentials: "same-origin", ...opts, method: "POST", headers: retryHeaders });
+      data = await res.json().catch(() => ({}));
+    }
     if (!res.ok) {
       const err = new Error(data.error || `Request failed (${res.status})`);
       err.status = res.status;
@@ -3966,7 +3972,8 @@
     el.pmArtist.value = proj.artist || state.user;
     el.pmVis.value = proj.visibility || "private";
     if (el.pmContributors) {
-      el.pmContributors.value = (proj.contributors || []).map((c) => {
+      const contribsList = Array.isArray(proj.contributors) ? proj.contributors : [];
+      el.pmContributors.value = contribsList.map((c) => {
         const r = proj.contributorRoles?.[String(c).toLowerCase()];
         return r ? `${c} (${r})` : c;
       }).join(", ");
@@ -4044,8 +4051,12 @@
       });
       el.projectModal.hidden = true;
       toast("Project updated");
-      state.activeProject = res.project;
-      renderProject();
+      if (res?.project) {
+        state.activeProject = res.project;
+        const pidx = state.projects.findIndex((x) => x.id === res.project.id);
+        if (pidx >= 0) state.projects[pidx] = res.project;
+        renderProject();
+      }
     } catch (err) {
       el.pmError.hidden = false;
       el.pmError.textContent = err.message;
