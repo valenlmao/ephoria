@@ -639,16 +639,21 @@
     }
   });
 
-  function projectCardHtml(p) {
+  function projectCardHtml(p, opts = null) {
+    const isPinned = Boolean(opts && typeof opts === "object" && opts.pinned);
     const ownerHandle = p.owner || p.artist || "unknown";
     const leadTrack = (p.tracks || []).find((t) => activeVersion(t)?.url) || null;
     const isPlayingThis = state.isPlaying && state.playingProject?.id === p.id;
     const playBtnHtml = leadTrack
       ? `<button type="button" class="feed-play-btn sleeve-play-btn${isPlayingThis ? " is-playing" : ""}" data-feed-play="${esc(p.id)}" aria-label="${isPlayingThis ? "Pause" : "Play"} ${esc(p.title)}">${isPlayingThis ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
       : "";
-    return `<div class="project-card" data-pid="${esc(p.id)}" role="button" tabindex="0">
+    const pinBadgeHtml = isPinned
+      ? `<span class="sleeve-pin-pill"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>Pinned</span>`
+      : "";
+    return `<div class="project-card${isPinned ? " is-pinned" : ""}" data-pid="${esc(p.id)}" role="button" tabindex="0">
       <div class="sleeve-box">
         ${p.cover ? `<img src="${esc(p.cover.url)}" alt="${esc(p.title)}" loading="lazy" />` : `<span class="sleeve-blank">${esc(p.title)}</span>`}
+        ${pinBadgeHtml}
         ${playBtnHtml}
       </div>
       <h2 class="card-title">${esc(p.title)}</h2>
@@ -3503,48 +3508,12 @@
       ? `<div class="links-row">${p.links.map((l) => `<a class="ext-pill" href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.label || l.platform)}</a>`).join("")}</div>`
       : "";
 
-    let pinnedHtml = "";
-    if (featuredProject) {
-      const pinLead = (featuredProject.tracks || []).find((t) => activeVersion(t)?.url) || featuredProject.tracks?.[0] || null;
-      const hasPlayable = Boolean(activeVersion(pinLead)?.url);
-      const pinPlaying = state.isPlaying && state.playingProject?.id === featuredProject.id;
-      const pinPlayBtn = hasPlayable
-        ? `<button type="button" class="feed-play-btn shelf-play-btn${pinPlaying ? " is-playing" : ""}" data-feed-play="${esc(featuredProject.id)}" aria-label="${pinPlaying ? "Pause" : "Play"} ${esc(featuredProject.title)}">${pinPlaying ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
-        : "";
-      const countPill = featuredProject.trackCount > 1 ? `<span class="shelf-count-pill">${featuredProject.trackCount} tracks</span>` : "";
-      const pinSub = (featuredProject.description || "").trim()
-        || (pinLead ? [pinLead.title, pinLead.bpm ? `${pinLead.bpm} BPM` : "", pinLead.key || ""].filter(Boolean).join(" · ") : "");
-      pinnedHtml = `<section class="pinned-section" aria-label="Pinned project">
-        <div class="section-head">
-          <div class="pinned-head-left">
-            <h2 class="section-title">Pinned</h2>
-            ${featuredProject.visibility !== "public" ? `<span class="vis-pill">${esc(featuredProject.visibility)}</span>` : ""}
-          </div>
-          ${isSelf ? `<button type="button" class="text-btn" data-prof-action="change-pin">Change</button>` : ""}
-        </div>
-        <div class="pinned-row" data-open-pid="${esc(featuredProject.id)}" role="button" tabindex="0">
-          <div class="shelf-cover pinned-cover">
-            ${featuredProject.cover
-              ? `<img src="${esc(featuredProject.cover.url)}" alt="${esc(featuredProject.title)}" loading="lazy" />`
-              : `<span class="sleeve-blank">${esc(featuredProject.title)}</span>`}
-            ${countPill}
-            ${pinPlayBtn}
-          </div>
-          <div class="pinned-info">
-            <h3 class="pinned-title">${esc(featuredProject.title)}</h3>
-            ${pinSub ? `<p class="pinned-sub">${esc(pinSub)}</p>` : ""}
-            <div class="pinned-meta">
-              <span>${featuredProject.trackCount} ${featuredProject.trackCount === 1 ? "track" : "tracks"}</span>
-              ${featuredProject.totalDuration ? `<span>· ${fmtTime(featuredProject.totalDuration)}</span>` : ""}
-              ${featuredProject.commentCount ? `<span>· ${featuredProject.commentCount} feedback</span>` : ""}
-            </div>
-          </div>
-        </div>
-      </section>`;
-    }
+    const orderedProjects = featuredProject
+      ? [featuredProject, ...projects.filter((pr) => pr.id !== featuredProject.id)]
+      : projects;
 
-    const projectsBody = projects.length
-      ? `<section class="project-grid">${projects.map(projectCardHtml).join("")}</section>`
+    const projectsBody = orderedProjects.length
+      ? `<section class="project-grid">${orderedProjects.map((pr) => projectCardHtml(pr, { pinned: Boolean(featuredProject && pr.id === featuredProject.id) })).join("")}</section>`
       : `<div class="empty-state"><p class="empty-title">${isSelf ? "No projects yet" : "No public projects yet"}</p><p class="empty-desc">${isSelf ? "Create a project to start sharing .mp3 tracks." : `@${esc(p.handle)} hasn't published a public project yet.`}</p>${isSelf ? `<button type="button" class="btn btn-primary" data-prof-action="new-project">New project</button>` : ""}</div>`;
 
     const rolePillHtml = p.role === "admin"
@@ -3593,10 +3562,9 @@
         </div>
       </section>
 
-      ${pinnedHtml}
-
       <div class="section-head" style="margin-top:26px;">
         <h2 class="section-title">Projects (${projects.length})</h2>
+        ${isSelf && projects.length ? `<button type="button" class="text-btn" data-prof-action="change-pin">${featuredProject ? "Change pinned" : "Pin a project"}</button>` : ""}
       </div>
 
       <div class="prof-tab-body">${projectsBody}</div>
