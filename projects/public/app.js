@@ -3505,29 +3505,42 @@
 
     let pinnedHtml = "";
     if (featuredProject) {
-      const pinLead = (featuredProject.tracks || []).find((t) => activeVersion(t)?.url) || null;
+      const pinLead = (featuredProject.tracks || []).find((t) => activeVersion(t)?.url) || featuredProject.tracks?.[0] || null;
+      const hasPlayable = Boolean(activeVersion(pinLead)?.url);
       const pinPlaying = state.isPlaying && state.playingProject?.id === featuredProject.id;
-      const pinPlayBtn = pinLead
-        ? `<button type="button" class="feed-play-btn thumb-play-btn${pinPlaying ? " is-playing" : ""}" data-feed-play="${esc(featuredProject.id)}" aria-label="${pinPlaying ? "Pause" : "Play"} ${esc(featuredProject.title)}">${pinPlaying ? `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
+      const pinPlayBtn = hasPlayable
+        ? `<button type="button" class="feed-play-btn shelf-play-btn${pinPlaying ? " is-playing" : ""}" data-feed-play="${esc(featuredProject.id)}" aria-label="${pinPlaying ? "Pause" : "Play"} ${esc(featuredProject.title)}">${pinPlaying ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>` : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`}</button>`
         : "";
-      const pinSub = (featuredProject.description || "").trim() || (pinLead?.title && pinLead.title !== featuredProject.title ? pinLead.title : "");
-      pinnedHtml = `<div class="pinned-box" data-open-pid="${esc(featuredProject.id)}" role="button" tabindex="0">
-        <div class="pinned-thumb">
-          ${featuredProject.cover
-            ? `<img src="${esc(featuredProject.cover.url)}" alt="${esc(featuredProject.title)}" />`
-            : `<span class="sleeve-blank">${esc(featuredProject.title.slice(0, 1))}</span>`}
-          ${pinPlayBtn}
+      const countPill = featuredProject.trackCount > 1 ? `<span class="shelf-count-pill">${featuredProject.trackCount} tracks</span>` : "";
+      const pinSub = (featuredProject.description || "").trim()
+        || (pinLead ? [pinLead.title, pinLead.bpm ? `${pinLead.bpm} BPM` : "", pinLead.key || ""].filter(Boolean).join(" · ") : "");
+      pinnedHtml = `<section class="pinned-section" aria-label="Pinned project">
+        <div class="section-head">
+          <div class="pinned-head-left">
+            <h2 class="section-title">Pinned</h2>
+            ${featuredProject.visibility !== "public" ? `<span class="vis-pill">${esc(featuredProject.visibility)}</span>` : ""}
+          </div>
+          ${isSelf ? `<button type="button" class="text-btn" data-prof-action="change-pin">Change</button>` : ""}
         </div>
-        <div class="member-info">
-          <span class="pinned-label">Pinned project${featuredProject.visibility !== "public" ? ` · ${esc(featuredProject.visibility)}` : ""}</span>
-          <h3 class="pinned-title">${esc(featuredProject.title)}</h3>
-          ${pinSub ? `<p class="pinned-sub">${esc(pinSub)}</p>` : ""}
-          <span class="member-stats">${featuredProject.trackCount} ${featuredProject.trackCount === 1 ? "track" : "tracks"}${featuredProject.totalDuration ? ` · ${fmtTime(featuredProject.totalDuration)}` : ""}</span>
+        <div class="pinned-row" data-open-pid="${esc(featuredProject.id)}" role="button" tabindex="0">
+          <div class="shelf-cover pinned-cover">
+            ${featuredProject.cover
+              ? `<img src="${esc(featuredProject.cover.url)}" alt="${esc(featuredProject.title)}" loading="lazy" />`
+              : `<span class="sleeve-blank">${esc(featuredProject.title)}</span>`}
+            ${countPill}
+            ${pinPlayBtn}
+          </div>
+          <div class="pinned-info">
+            <h3 class="pinned-title">${esc(featuredProject.title)}</h3>
+            ${pinSub ? `<p class="pinned-sub">${esc(pinSub)}</p>` : ""}
+            <div class="pinned-meta">
+              <span>${featuredProject.trackCount} ${featuredProject.trackCount === 1 ? "track" : "tracks"}</span>
+              ${featuredProject.totalDuration ? `<span>· ${fmtTime(featuredProject.totalDuration)}</span>` : ""}
+              ${featuredProject.commentCount ? `<span>· ${featuredProject.commentCount} feedback</span>` : ""}
+            </div>
+          </div>
         </div>
-        <div class="pinned-actions">
-          <span class="btn btn-secondary btn-sm">Open</span>
-        </div>
-      </div>`;
+      </section>`;
     }
 
     const projectsBody = projects.length
@@ -3813,6 +3826,10 @@
     const act = e.target.closest("[data-prof-action]");
     if (act) {
       if (act.dataset.profAction === "edit") openEditProfileModal();
+      else if (act.dataset.profAction === "change-pin") {
+        await openEditProfileModal();
+        el.epFeatured?.focus();
+      }
       else if (act.dataset.profAction === "settings") openAccountSettingsModal();
       else if (act.dataset.profAction === "new-project") openUploadPage();
       else if (act.dataset.profAction === "report") {
