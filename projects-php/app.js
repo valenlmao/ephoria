@@ -27,6 +27,7 @@
     playingProject: null,
     playingTrackId: null,
     playingSrcUrl: "",
+    queuedNextTrackId: null,
     miniClosed: false,
     pipWindow: null,
     prevVersionByTrack: {},
@@ -1075,17 +1076,161 @@
         state.activeTrackId = data.project.tracks[0]?.id || null;
       }
       renderProject();
+      preloadProjectAudio(data.project);
     } catch (err) {
       el.projectContent.innerHTML = `<div class="empty-state"><p class="empty-title">Cannot open project</p><p class="empty-desc">${esc(err.message)}</p><a href="#/" class="btn btn-secondary">Back to projects</a></div>`;
     }
   }
 
-  const audioBlobCache = new Map();
+  const SILENT_WAV_URI = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+  const MAX_AUDIO_CACHE = 48;
+  const audioBlobCache = new Map(); // url -> { blobUrl: string|null, promise: Promise|null, lastUsed: number }
+
+  function collectProjectUrls(proj) {
+    const urls = new Set();
+    for (const t of (proj?.tracks || [])) {
+      for (const v of (t?.versions || [])) {
+        if (v?.url) urls.add(v.url);
+      }
+    }
+    return urls;
+  }
+
+  function evictOldAudioBlobs() {
+    if (audioBlobCache.size <= MAX_AUDIO_CACHE) return;
+    const pinned = new Set([
+      ...collectProjectUrls(state.activeProject),
+      ...collectProjectUrls(state.playingProject),
+    ]);
+    if (state.playingSrcUrl) pinned.add(state.playingSrcUrl);
+    const candidates = [...audioBlobCache.entries()]
+      .filter(([u, entry]) => entry?.blobUrl && !pinned.has(u))
+      .sort((a, b) => (a[1].lastUsed || 0) - (b[1].lastUsed || 0));
+    while (audioBlobCache.size > MAX_AUDIO_CACHE && candidates.length) {
+      const [u, entry] = candidates.shift();
+      try { URL.revokeObjectURL(entry.blobUrl); } catch {}
+      audioBlobCache.delete(u);
+    }
+  }
+
+  function getCachedAudioUrl(url) {
+    if (!url) return "";
+    const entry = audioBlobCache.get(url);
+    if (entry?.blobUrl) {
+      entry.lastUsed = Date.now();
+      return entry.blobUrl;
+    }
+    return url;
+  }
+
+  function fetchAudioBlob(url) {
+    if (!url) return Promise.resolve(null);
+    const existing = audioBlobCache.get(url);
+    if (existing?.blobUrl) {
+      existing.lastUsed = Date.now();
+      return Promise.resolve(existing.blobUrl);
+    }
+    if (existing?.promise) return existing.promise;
+
+    const entry = { blobUrl: null, promise: null, lastUsed: Date.now() };
+    entry.promise = fetch(url, { cache: "force-cache" })
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((b) => {
+        if (!b) {
+          audioBlobCache.delete(url);
+          return null;
+        }
+        const blobUrl = URL.createObjectURL(b);
+        entry.blobUrl = blobUrl;
+        entry.promise = null;
+        entry.lastUsed = Date.now();
+        evictOldAudioBlobs();
+        if (el.preloadAudio && el.preloadAudio.dataset.srcUrl === url && el.preloadAudio.paused && el.preloadAudio.src !== blobUrl) {
+          el.preloadAudio.src = blobUrl;
+          el.preloadAudio.preload = "auto";
+          el.preloadAudio.load();
+        }
+        return blobUrl;
+      })
+      .catch(() => {
+        audioBlobCache.delete(url);
+        return null;
+      });
+    audioBlobCache.set(url, entry);
+    return entry.promise;
+  }
+
+  function getPreloadStatusLabel(proj = state.activeProject, canReorder = false) {
+    const activeUrls = [];
+    for (const t of (proj?.tracks || [])) {
+      const av = activeVersion(t);
+      if (av?.url) activeUrls.push(av.url);
+    }
+    if (activeUrls.length) {
+      let ready = 0;
+      for (const u of activeUrls) {
+        if (audioBlobCache.get(u)?.blobUrl) ready += 1;
+      }
+      if (ready < activeUrls.length) {
+        return `Preloading audio ${ready}/${activeUrls.length}…`;
+      }
+      if (activeUrls.length > 1) {
+        return canReorder ? "All audio preloaded · Drag ⋮⋮ to reorder" : "All audio preloaded";
+      }
+    }
+    return canReorder ? "Drag ⋮⋮ to reorder" : "";
+  }
+
+  function syncPreloadStatusUI() {
+    const node = $("#proj-preload-status");
+    const p = state.activeProject;
+    if (!node || !p) return;
+    const isOwner = (p.owner || "").toLowerCase() === state.user.toLowerCase();
+    const canReorder = isOwner && (p.tracks || []).length > 1;
+    node.textContent = getPreloadStatusLabel(p, canReorder);
+  }
+
+  async function preloadProjectAudio(proj) {
+    if (!proj?.tracks?.length) return;
+    const activeUrls = [];
+    const altUrls = [];
+    const seen = new Set();
+    for (const t of proj.tracks) {
+      const av = activeVersion(t);
+      if (av?.url && !seen.has(av.url)) {
+        seen.add(av.url);
+        activeUrls.push(av.url);
+      }
+    }
+    for (const t of proj.tracks) {
+      for (const v of (t.versions || [])) {
+        if (v?.url && !seen.has(v.url)) {
+          seen.add(v.url);
+          altUrls.push(v.url);
+        }
+      }
+    }
+    const queue = [...activeUrls, ...altUrls];
+    if (!queue.length) return;
+    syncPreloadStatusUI();
+    let idx = 0;
+    const workers = Math.min(3, queue.length);
+    const runWorker = async () => {
+      while (idx < queue.length) {
+        const url = queue[idx++];
+        await fetchAudioBlob(url);
+        if (state.activeProject?.id === proj.id) syncPreloadStatusUI();
+      }
+    };
+    await Promise.all(Array.from({ length: workers }, () => runWorker()));
+    preloadNextTrack();
+  }
 
   function applyVolume(vol, muted = state.muted) {
     state.volume = Math.min(1, Math.max(0, Number(vol) || 0));
     state.muted = Boolean(muted);
     el.audio.volume = state.muted ? 0 : state.volume;
+    el.audio.muted = state.muted;
     save("ephoria_proj_vol", String(state.volume));
     const deckVol = $("#deck-vol");
     if (deckVol) deckVol.value = String(state.muted ? 0 : state.volume);
@@ -1097,67 +1242,153 @@
   function nextTrackCandidate(proj = state.playingProject || state.activeProject, currentId = state.playingTrackId || state.activeTrackId) {
     const tracks = proj?.tracks || [];
     if (tracks.length <= 1) return null;
+    if (state.queuedNextTrackId) {
+      const queued = tracks.find((t) => t.id === state.queuedNextTrackId);
+      if (queued && queued.id !== currentId) return queued;
+    }
     const idx = tracks.findIndex((t) => t.id === currentId);
     if (state.shuffle) {
       const others = tracks.filter((t) => t.id !== currentId);
-      return others[Math.floor(Math.random() * others.length)] || tracks[0];
+      const pick = others[Math.floor(Math.random() * others.length)] || tracks[0];
+      if (proj && (proj.id === state.playingProject?.id || proj.id === state.activeProject?.id)) {
+        state.queuedNextTrackId = pick?.id || null;
+      }
+      return pick;
     }
     if (idx >= 0 && idx + 1 < tracks.length) return tracks[idx + 1];
     if (state.loop) return tracks[0];
     return null;
   }
 
+  function unlockStandbyDeck() {
+    const aud = el.preloadAudio;
+    if (!aud || aud.dataset.unlocked === "1") return;
+    aud.dataset.unlocked = "1";
+    if (!aud.paused) return;
+    const hadSrc = Boolean(aud.getAttribute("src"));
+    const prevMuted = aud.muted;
+    aud.muted = true;
+    if (!hadSrc) aud.src = SILENT_WAV_URI;
+    const p = aud.play();
+    if (p && typeof p.then === "function") {
+      p.then(() => {
+        if (aud === el.preloadAudio) {
+          aud.pause();
+          try { aud.currentTime = 0; } catch {}
+          if (!hadSrc) {
+            aud.removeAttribute("src");
+            aud.load();
+          }
+        }
+        aud.muted = prevMuted;
+      }).catch(() => {
+        aud.muted = prevMuted;
+        delete aud.dataset.unlocked;
+        if (!hadSrc) {
+          aud.removeAttribute("src");
+          aud.load();
+        }
+      });
+    } else {
+      aud.muted = prevMuted;
+    }
+  }
+
   function preloadNextTrack() {
     const nextTr = nextTrackCandidate();
     const nextVer = activeVersion(nextTr);
     if (!nextVer?.url) return;
-    if (el.preloadAudio && el.preloadAudio.getAttribute("data-src") !== nextVer.url) {
-      el.preloadAudio.setAttribute("data-src", nextVer.url);
-      el.preloadAudio.src = nextVer.url;
+    fetchAudioBlob(nextVer.url);
+    if (el.preloadAudio && !outgoingPauseTimer && el.preloadAudio.dataset.srcUrl !== nextVer.url) {
+      const resolved = getCachedAudioUrl(nextVer.url);
+      el.preloadAudio.dataset.srcUrl = nextVer.url;
+      el.preloadAudio.preload = "auto";
+      el.preloadAudio.src = resolved;
+      el.preloadAudio.volume = state.muted ? 0 : state.volume;
+      el.preloadAudio.playbackRate = state.speed;
       el.preloadAudio.load();
-    }
-    if (!audioBlobCache.has(nextVer.url)) {
-      audioBlobCache.set(nextVer.url, null); // mark in-flight
-      fetch(nextVer.url, { cache: "force-cache" })
-        .then((r) => (r.ok ? r.blob() : null))
-        .then((b) => {
-          if (b) audioBlobCache.set(nextVer.url, URL.createObjectURL(b));
-          else audioBlobCache.delete(nextVer.url);
-        })
-        .catch(() => { audioBlobCache.delete(nextVer.url); });
     }
   }
 
   function preloadTrackVersions(track) {
     for (const v of (track?.versions || [])) {
-      if (!v?.url || audioBlobCache.has(v.url)) continue;
-      audioBlobCache.set(v.url, null);
-      fetch(v.url, { cache: "force-cache" })
-        .then((r) => (r.ok ? r.blob() : null))
-        .then((b) => {
-          if (b) audioBlobCache.set(v.url, URL.createObjectURL(b));
-          else audioBlobCache.delete(v.url);
-        })
-        .catch(() => { audioBlobCache.delete(v.url); });
+      if (v?.url) fetchAudioBlob(v.url);
     }
   }
 
-  function loadTrackAudio(track, autoPlay = false, seekSec = null, proj = state.activeProject) {
+  function loadTrackAudio(track, autoPlay = false, seekSec = null, proj = state.activeProject, opts = {}) {
     const v = activeVersion(track);
     if (!v) return;
+    if (autoPlay) unlockStandbyDeck();
+
+    const prevPlayingId = state.playingTrackId;
     if (proj) {
       state.playingProject = proj;
       state.playingTrackId = track.id;
       state.miniClosed = false;
     }
+    if (prevPlayingId !== track.id) state.queuedNextTrackId = null;
     preloadTrackVersions(track);
+
+    // Smooth zero-cut A/B version switch while already playing
+    if (opts.smoothSwitch && autoPlay && el.preloadAudio && seekSec !== null && !outgoingPauseTimer) {
+      const targetSrc = getCachedAudioUrl(v.url);
+      const oldAudio = el.audio;
+      const newAudio = el.preloadAudio;
+      newAudio.dataset.srcUrl = v.url;
+      newAudio.preload = "auto";
+      newAudio.src = targetSrc;
+      newAudio.playbackRate = state.speed;
+      newAudio.volume = state.muted ? 0 : state.volume;
+      newAudio.muted = state.muted;
+      state.playingSrcUrl = v.url;
+      const finishSwitch = () => {
+        const target = Number.isFinite(newAudio.duration) ? Math.min(seekSec, newAudio.duration) : seekSec;
+        try { newAudio.currentTime = Math.max(0, target); } catch {}
+        el.audio = newAudio;
+        el.preloadAudio = oldAudio;
+        newAudio.play().catch(() => {});
+        try { oldAudio.pause(); } catch {}
+        preloadNextTrack();
+        syncPlayerUI();
+      };
+      if (newAudio.readyState >= 1) finishSwitch();
+      else newAudio.addEventListener("loadedmetadata", finishSwitch, { once: true });
+      return;
+    }
+
+    // Instant deck swap when the requested track is already buffered in el.preloadAudio
+    if (el.preloadAudio && el.preloadAudio.dataset.srcUrl === v.url && el.preloadAudio.readyState >= 2 && (seekSec === null || seekSec === 0) && !outgoingPauseTimer) {
+      const oldAudio = el.audio;
+      const nextAudio = el.preloadAudio;
+      try { oldAudio.pause(); } catch {}
+      try { nextAudio.currentTime = 0; } catch {}
+      nextAudio.playbackRate = state.speed;
+      nextAudio.volume = state.muted ? 0 : state.volume;
+      nextAudio.muted = state.muted;
+      el.audio = nextAudio;
+      el.preloadAudio = oldAudio;
+      state.playingSrcUrl = v.url;
+      if (autoPlay) nextAudio.play().catch(() => {});
+      preloadNextTrack();
+      syncPlayerUI();
+      return;
+    }
+
+    clearOutgoingDeckTimer();
+    transitionInFlight = false;
+    if (el.preloadAudio && !el.preloadAudio.paused) {
+      try { el.preloadAudio.pause(); } catch {}
+    }
+
     const sameSrc = state.playingSrcUrl === v.url;
     if (!sameSrc) {
       state.playingSrcUrl = v.url;
-      const cachedBlob = audioBlobCache.get(v.url);
-      el.audio.src = cachedBlob || v.url;
+      el.audio.src = getCachedAudioUrl(v.url);
+      el.audio.preload = "auto";
       el.audio.playbackRate = state.speed;
       el.audio.volume = state.muted ? 0 : state.volume;
+      el.audio.muted = state.muted;
       if (seekSec !== null && seekSec > 0) {
         const applySeek = () => {
           const target = Number.isFinite(el.audio.duration) ? Math.min(seekSec, el.audio.duration) : seekSec;
@@ -1168,11 +1399,60 @@
         else el.audio.addEventListener("loadedmetadata", applySeek, { once: true });
       }
     } else if (seekSec !== null) {
-      el.audio.currentTime = Math.min(seekSec, el.audio.duration || seekSec);
+      const applySameSeek = () => {
+        const target = Number.isFinite(el.audio.duration) ? Math.min(seekSec, el.audio.duration) : seekSec;
+        el.audio.currentTime = Math.max(0, target);
+      };
+      if (el.audio.readyState >= 1) applySameSeek();
+      else el.audio.addEventListener("loadedmetadata", applySameSeek, { once: true });
     }
     if (autoPlay) el.audio.play().catch(() => {});
     preloadNextTrack();
     syncPlayerUI();
+  }
+
+  function previewTransition(track, leadSec = 8) {
+    const p = state.activeProject || state.playingProject;
+    if (!p || !track) return;
+    const ver = activeVersion(track);
+    if (!ver?.url) return;
+    unlockStandbyDeck();
+
+    const tracks = p.tracks || [];
+    const idx = tracks.findIndex((t) => t.id === track.id);
+    const followTrack = state.shuffle
+      ? nextTrackCandidate(p, track.id)
+      : (idx >= 0 && idx + 1 < tracks.length ? tracks[idx + 1] : (state.loop ? tracks[0] : null));
+    if (!followTrack) {
+      toast("Select a track before the last track to preview a transition.");
+      return;
+    }
+
+    state.activeTrackId = track.id;
+    state.playingProject = p;
+    state.playingTrackId = track.id;
+    state.queuedNextTrackId = followTrack.id;
+    state.pinnedTs = null;
+
+    const same = state.playingSrcUrl === ver.url;
+    const knownDur = (same && Number.isFinite(el.audio.duration) ? el.audio.duration : 0) || Number(ver.duration) || 0;
+    if (knownDur > 0) {
+      const startAt = Math.max(0, knownDur - Math.min(leadSec, Math.max(2, knownDur * 0.65)));
+      loadTrackAudio(track, true, startAt, p);
+      renderProject();
+    } else {
+      loadTrackAudio(track, false, 0, p);
+      renderProject();
+      const onMeta = () => {
+        const d = Number.isFinite(el.audio.duration) ? el.audio.duration : 0;
+        const startAt = d > 0 ? Math.max(0, d - Math.min(leadSec, Math.max(2, d * 0.65))) : 0;
+        el.audio.currentTime = startAt;
+        el.audio.play().catch(() => {});
+        preloadNextTrack();
+      };
+      if (el.audio.readyState >= 1) onMeta();
+      else el.audio.addEventListener("loadedmetadata", onMeta, { once: true });
+    }
   }
 
   function renderProject() {
@@ -1278,6 +1558,7 @@
                </button>
                <button type="button" class="btn btn-secondary btn-sm${state.shuffle ? " active" : ""}" data-action="toggle-shuffle">Shuffle</button>
                <button type="button" class="btn btn-secondary btn-sm${state.loop ? " active" : ""}" data-action="toggle-loop">Loop</button>
+               ${nextTrackCandidate(p, tr.id) ? `<button type="button" class="btn btn-secondary btn-sm" data-action="preview-transition" title="Jump to last 8s to preview transition into next track">Transition →</button>` : ""}
                <span class="time-readout" id="deck-time">${fmtTime(cur)} / ${fmtTime(dur)}</span>
              </div>
 
@@ -1302,6 +1583,7 @@
       .map((t, idx) => {
         const av = activeVersion(t);
         const isActive = tr && t.id === tr.id;
+        const canTransition = (p.tracks || []).length > 1 && idx < p.tracks.length - 1 && Boolean(av?.url) && Boolean(activeVersion(p.tracks[idx + 1])?.url);
         return `<div class="track-row${isActive ? " active" : ""}${canReorderTracks ? " has-drag" : ""}" data-tid="${esc(t.id)}"${canReorderTracks ? ` draggable="true"` : ""}>
           ${canReorderTracks ? `<button type="button" class="track-drag-handle" title="Drag to reorder (or Alt+Up/Down)" aria-label="Drag track ${idx + 1} to reorder">⋮⋮</button>` : ""}
           <div class="track-num">${isActive && state.isPlaying && samePlaying ? "❚❚" : idx + 1}</div>
@@ -1310,6 +1592,7 @@
             <span class="track-sub">${[t.bpm ? `${t.bpm} BPM` : "", t.key || "", (t.versions || []).length > 1 ? `${t.versions.length} versions` : "", (t.comments || []).length ? `${t.comments.length} note${t.comments.length === 1 ? "" : "s"}` : ""].filter(Boolean).map(esc).join(" · ") || "—"}</span>
           </div>
           <div class="track-right">
+            ${canTransition ? `<button type="button" class="text-btn" data-action="track-transition" data-tid="${esc(t.id)}" title="Play last 8s into next track">Transition</button>` : ""}
             ${isOwner ? `<button type="button" class="text-btn" data-action="edit-track" data-tid="${esc(t.id)}">Edit</button><button type="button" class="icon-btn" data-action="del-track" data-tid="${esc(t.id)}" aria-label="Delete track">×</button>` : ""}
             <span class="track-dur">${fmtTime(av?.duration || 0)}</span>
           </div>
@@ -1486,7 +1769,7 @@
 
       ${inlineProjUploadHtml}
 
-      ${(p.tracks.length > 1 || (isOwner && p.tracks.length)) ? `<div class="section-head"><h2 class="section-title">Tracklist</h2>${canReorderTracks ? `<span class="mono-small">Drag ⋮⋮ to reorder</span>` : ""}</div><div class="tracklist" id="proj-tracklist">${tracksHtml}</div>` : ""}
+      ${(p.tracks.length > 1 || (isOwner && p.tracks.length)) ? `<div class="section-head"><h2 class="section-title">Tracklist</h2><span class="mono-small" id="proj-preload-status">${esc(getPreloadStatusLabel(p, canReorderTracks))}</span></div><div class="tracklist" id="proj-tracklist">${tracksHtml}</div>` : ""}
 
       ${notesAndComments}
     `;
@@ -1622,6 +1905,7 @@
             toast(`Added ${ready.length} ${ready.length === 1 ? "track" : "tracks"}`);
             if (activeTrack()) loadTrackAudio(activeTrack(), false, 0);
             renderProject();
+            preloadProjectAudio(state.activeProject);
           } catch (err) {
             if (errEl) { errEl.hidden = false; errEl.textContent = err.message; }
             if (btn) { btn.disabled = false; btn.textContent = `Add ${ready.length} ${ready.length === 1 ? "track" : "tracks"}`; }
@@ -1635,6 +1919,7 @@
         const [moved] = p.tracks.splice(fromIdx, 1);
         if (!moved) return;
         p.tracks.splice(toIdx, 0, moved);
+        state.queuedNextTrackId = null;
         renderProject();
         try {
           const res = await api(`/api/projects/${p.id}/tracks/reorder`, {
@@ -1643,6 +1928,7 @@
             body: JSON.stringify({ user: state.user, order: p.tracks.map((t) => t.id) }),
           });
           state.activeProject = res.project;
+          state.queuedNextTrackId = null;
           preloadNextTrack();
           toast("Track order saved");
         } catch (err) {
@@ -1756,6 +2042,7 @@
             toast("Mix version added");
             loadTrackAudio(activeTrack(), false, 0);
             renderProject();
+            preloadProjectAudio(state.activeProject);
           } catch (err) {
             if (dvErr) { dvErr.hidden = false; dvErr.textContent = err.message; }
             dvSave.disabled = false;
@@ -2110,27 +2397,157 @@
     syncMiniPlayer();
   }
 
-  el.audio.addEventListener("play", () => { state.isPlaying = true; syncPlayerUI(); });
-  el.audio.addEventListener("pause", () => { state.isPlaying = false; syncPlayerUI(); });
-  el.audio.addEventListener("timeupdate", syncPlayerUI);
-  el.audio.addEventListener("loadedmetadata", () => {
-    const tr = activeTrack();
-    const ver = activeVersion(tr);
-    const same = ver && state.playingSrcUrl === ver.url;
-    if (same && ver && !ver.duration && Number.isFinite(el.audio.duration) && el.audio.duration > 0) {
-      ver.duration = Math.round(el.audio.duration);
-      const pinsWrap = $(".wave-pins");
-      if (pinsWrap && !pinsWrap.children.length && (tr.comments || []).some((c) => c.timestamp !== null && c.timestamp !== undefined)) {
-        renderProject();
-        return;
+  let transitionRaf = 0;
+  let outgoingPauseTimer = 0;
+  let transitionInFlight = false;
+
+  function stopTransitionLoop() {
+    if (transitionRaf) {
+      cancelAnimationFrame(transitionRaf);
+      transitionRaf = 0;
+    }
+  }
+
+  function clearOutgoingDeckTimer() {
+    if (outgoingPauseTimer) {
+      clearTimeout(outgoingPauseTimer);
+      outgoingPauseTimer = 0;
+    }
+  }
+
+  function handoffToPreloadedTrack(nextTr, nextVer) {
+    if (!nextTr || !nextVer?.url || transitionInFlight) return false;
+    if (!el.preloadAudio || el.preloadAudio.dataset.srcUrl !== nextVer.url || el.preloadAudio.readyState < 2) {
+      return false;
+    }
+    transitionInFlight = true;
+    stopTransitionLoop();
+    clearOutgoingDeckTimer();
+
+    const prevAudio = el.audio;
+    const nextAudio = el.preloadAudio;
+    const proj = state.playingProject || state.activeProject;
+
+    try { nextAudio.currentTime = 0; } catch {}
+    nextAudio.volume = state.muted ? 0 : state.volume;
+    nextAudio.playbackRate = state.speed;
+    nextAudio.muted = state.muted;
+
+    el.audio = nextAudio;
+    el.preloadAudio = prevAudio;
+
+    state.playingProject = proj;
+    state.playingTrackId = nextTr.id;
+    state.playingSrcUrl = nextVer.url;
+    state.queuedNextTrackId = null;
+    state.miniClosed = false;
+    if (state.activeProject && proj && state.activeProject.id === proj.id) {
+      state.activeTrackId = nextTr.id;
+      state.pinnedTs = null;
+    }
+
+    const playPromise = nextAudio.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {});
+    }
+
+    outgoingPauseTimer = setTimeout(() => {
+      outgoingPauseTimer = 0;
+      if (prevAudio === el.preloadAudio) {
+        try { prevAudio.pause(); } catch {}
+        preloadNextTrack();
+      }
+      transitionInFlight = false;
+    }, 85);
+
+    if (state.activeProject && proj && state.activeProject.id === proj.id) {
+      renderProject();
+    } else {
+      syncPlayerUI();
+    }
+    startTransitionLoop();
+    return true;
+  }
+
+  function startTransitionLoop() {
+    stopTransitionLoop();
+    const tick = () => {
+      transitionRaf = 0;
+      if (!el.audio || el.audio.paused) return;
+      const dur = Number.isFinite(el.audio.duration) ? el.audio.duration : 0;
+      const cur = el.audio.currentTime || 0;
+      if (dur > 0) {
+        const remaining = dur - cur;
+        if (!state.loop && remaining <= 0.06 && remaining > -0.25) {
+          const nextTr = nextTrackCandidate();
+          const nextVer = activeVersion(nextTr);
+          if (nextTr && nextVer && handoffToPreloadedTrack(nextTr, nextVer)) {
+            return;
+          }
+        }
+        if (remaining <= 1.5 && !el.audio.paused) {
+          transitionRaf = requestAnimationFrame(tick);
+        }
+      }
+    };
+    if (el.audio && !el.audio.paused) {
+      const dur = Number.isFinite(el.audio.duration) ? el.audio.duration : 0;
+      const cur = el.audio.currentTime || 0;
+      if (dur > 0 && dur - cur <= 1.5) {
+        transitionRaf = requestAnimationFrame(tick);
       }
     }
-    syncPlayerUI();
-  });
-  el.audio.addEventListener("ended", () => {
-    if (state.loop) { el.audio.currentTime = 0; el.audio.play().catch(() => {}); return; }
-    stepTrack(1, true);
-  });
+  }
+
+  function bindAudioDeckEvents(aud) {
+    if (!aud || aud.dataset.deckBound === "1") return;
+    aud.dataset.deckBound = "1";
+    aud.addEventListener("play", (e) => {
+      if (e.currentTarget !== el.audio) return;
+      state.isPlaying = true;
+      syncPlayerUI();
+      startTransitionLoop();
+    });
+    aud.addEventListener("pause", (e) => {
+      if (e.currentTarget !== el.audio) return;
+      state.isPlaying = false;
+      stopTransitionLoop();
+      syncPlayerUI();
+    });
+    aud.addEventListener("timeupdate", (e) => {
+      if (e.currentTarget !== el.audio) return;
+      syncPlayerUI();
+      const dur = Number.isFinite(el.audio.duration) ? el.audio.duration : 0;
+      const cur = el.audio.currentTime || 0;
+      if (!el.audio.paused && dur > 0 && dur - cur <= 1.5 && !transitionRaf) {
+        startTransitionLoop();
+      }
+    });
+    aud.addEventListener("loadedmetadata", (e) => {
+      if (e.currentTarget !== el.audio) return;
+      const tr = activeTrack();
+      const ver = activeVersion(tr);
+      const same = ver && state.playingSrcUrl === ver.url;
+      if (same && ver && !ver.duration && Number.isFinite(el.audio.duration) && el.audio.duration > 0) {
+        ver.duration = Math.round(el.audio.duration);
+        const pinsWrap = $(".wave-pins");
+        if (pinsWrap && !pinsWrap.children.length && (tr.comments || []).some((c) => c.timestamp !== null && c.timestamp !== undefined)) {
+          renderProject();
+          return;
+        }
+      }
+      syncPlayerUI();
+    });
+    aud.addEventListener("ended", (e) => {
+      if (e.currentTarget !== el.audio) return;
+      stopTransitionLoop();
+      if (state.loop) { el.audio.currentTime = 0; el.audio.play().catch(() => {}); return; }
+      stepTrack(1, true);
+    });
+  }
+
+  bindAudioDeckEvents(el.audio);
+  bindAudioDeckEvents(el.preloadAudio);
 
   function stepTrack(dir, autoPlay = true) {
     const proj = state.playingProject || state.activeProject;
@@ -2139,16 +2556,22 @@
     const curId = state.playingTrackId || state.activeTrackId;
     const idx = tracks.findIndex((t) => t.id === curId);
     let chosen = null;
-    if (state.shuffle && tracks.length > 1) {
-      const others = tracks.filter((t) => t.id !== curId);
-      chosen = others[Math.floor(Math.random() * others.length)] || tracks[0];
-    } else {
-      const next = idx + dir;
-      if (next < 0 || next >= tracks.length) {
-        if (dir === 1 && !state.loop) { state.isPlaying = false; syncPlayerUI(); return; }
-      }
-      chosen = tracks[(next + tracks.length) % tracks.length];
+    if (dir === 1 && state.queuedNextTrackId) {
+      chosen = tracks.find((t) => t.id === state.queuedNextTrackId) || null;
     }
+    if (!chosen) {
+      if (state.shuffle && tracks.length > 1) {
+        const others = tracks.filter((t) => t.id !== curId);
+        chosen = others[Math.floor(Math.random() * others.length)] || tracks[0];
+      } else {
+        const next = idx + dir;
+        if (next < 0 || next >= tracks.length) {
+          if (dir === 1 && !state.loop) { state.isPlaying = false; syncPlayerUI(); return; }
+        }
+        chosen = tracks[(next + tracks.length) % tracks.length];
+      }
+    }
+    state.queuedNextTrackId = null;
     state.playingProject = proj;
     state.playingTrackId = chosen.id;
     if (state.activeProject && state.activeProject.id === proj.id) {
@@ -2175,14 +2598,23 @@
         const tr = activeTrack();
         if (!tr) return;
         const ver = activeVersion(tr);
+        unlockStandbyDeck();
         if (state.playingSrcUrl !== ver.url) loadTrackAudio(tr, true);
         else if (el.audio.paused) el.audio.play().catch(() => {});
         else el.audio.pause();
       } else if (a === "prev-track") stepTrack(-1, true);
       else if (a === "next-track") stepTrack(1, true);
-      else if (a === "toggle-loop") { state.loop = !state.loop; renderProject(); }
+      else if (a === "preview-transition") {
+        const tr = activeTrack();
+        if (tr) previewTransition(tr, 8);
+      } else if (a === "track-transition") {
+        e.stopPropagation();
+        const tr = (p.tracks || []).find((t) => t.id === act.dataset.tid);
+        if (tr) previewTransition(tr, 8);
+      } else if (a === "toggle-loop") { state.loop = !state.loop; renderProject(); }
       else if (a === "toggle-shuffle") {
         state.shuffle = !state.shuffle;
+        state.queuedNextTrackId = null;
         save("ephoria_proj_shuffle", state.shuffle ? "1" : "0");
         preloadNextTrack();
         renderProject();
@@ -2224,7 +2656,7 @@
         const wasPlaying = sameTrackPlaying && !el.audio.paused;
         const at = sameTrackPlaying ? (el.audio.currentTime || 0) : 0;
         tr.activeVersionId = vid;
-        loadTrackAudio(tr, wasPlaying, at);
+        loadTrackAudio(tr, wasPlaying, at, state.activeProject, { smoothSwitch: wasPlaying });
         renderProject();
         const isOwner = (p.owner || "").toLowerCase() === state.user.toLowerCase();
         if (isOwner) {
@@ -5156,6 +5588,7 @@
   // Mini Player controls
   el.miniPlay?.addEventListener("click", () => {
     if (!state.playingProject) return;
+    unlockStandbyDeck();
     if (el.audio.paused) el.audio.play().catch(() => {});
     else el.audio.pause();
   });
@@ -5163,6 +5596,7 @@
   el.miniNext?.addEventListener("click", () => stepTrack(1, true));
   el.miniShuffle?.addEventListener("click", () => {
     state.shuffle = !state.shuffle;
+    state.queuedNextTrackId = null;
     save("ephoria_proj_shuffle", state.shuffle ? "1" : "0");
     preloadNextTrack();
     syncMiniPlayer();
